@@ -2,13 +2,21 @@
 
 A three-node ESP32 system that treats a door opening as an intrusion unless a passcode was entered first. The hub adds camera, motion and sound checks to judge whether someone is inside without authorisation.
 
-**Status:** wiring designed. Firmware not written yet. Hardware not yet validated.
+**Status** — Prototype firmware for all three boards. Hardware and live radio behavior remain unverified. See the [software plan](SOFTWARE_PLAN.md) and [build and bench guide](FIRMWARE.md).
+
+## Phone panel
+
+Open the [interactive demo](web/index.html), select **Test alarm**, enter the
+demo password **123456** and press **Turn off alarm**. The provisioned hub
+serves the live page over its own local Wi-Fi network. See the
+[phone setup guide](FIRMWARE.md#phone-security-panel) before using it.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     U[Phone] -- Bluetooth passcode --> N1[Node 1: Outside door<br/>ESP32 + LCD + button]
+    U -- Local Wi-Fi panel --> H
     N1 -- ESP-NOW --> H[Node 3: Hub<br/>ESP32-CAM + PIR + sound + buzzer]
     N2[Node 2: Door<br/>ESP32 + reed + vibration] -- ESP-NOW --> H
     H -- Wi-Fi / HTTPS --> G[Groq vision API]
@@ -39,23 +47,23 @@ Full diagrams: `intruder_system_wiring.pdf`
 | 3 | Buzzer driver | 12 |
 | 3 | Push button to GND | 15 |
 
-## Planned logic
+## Firmware behavior
 
-1. A correct passcode on Node 1 opens a 30 s entry window.
+1. Node 1 forwards the code to the hub. The hub requires a recent closed-door report before granting one entry for 30 s.
 2. Door opens inside the window: authorised entry.
 3. Door opens outside the window: intrusion, buzzer on.
-4. Three wrong passcodes: temporary lockout.
-5. Hub button: marks an exit, so leaving does not raise an alarm.
-6. PIR, sound and camera raise the confidence that someone is present. The camera only answers "is a person visible?". Authorisation comes from the passcode state.
+4. Three wrong passcodes cause a 60 s lockout. Close the door and submit the correct code to reset an alarm. Reset does not grant entry.
+5. The hub button grants one exit for 30 s.
+6. Motion, sound and vibration are logged. Optional vision reports person presence during an alarm. None of these signals authorize entry or clear alarms.
 
-The 30 s window and sensor weighting are starting values to tune.
+Sensor weighting and deep sleep are deferred until hardware testing.
 
 ## Vision API
 
 - Provider: Groq (`https://api.groq.com/openai/v1/chat/completions`)
 - Model: `qwen/qwen3.8-27b` (check Groq's vision docs before coding, as models change)
-- Capture interval: 30 to 60 s, to be decided. Motion-triggered capture is worth testing too.
-- Keep the API key in an untracked `secrets.h`.
+- Optional capture on alarm and subsequent motion, at most once per 30 s.
+- Keep the API key in the ignored `include/vision_secrets.h`.
 
 ## Power notes
 
@@ -76,7 +84,7 @@ The 30 s window and sensor weighting are starting values to tune.
 
 - [ ] Bench test power on each node
 - [ ] Test each sensor on its own
-- [ ] ESP-NOW link between the three nodes
-- [ ] Passcode entry and lockout
-- [ ] Camera capture and Groq request
-- [ ] Combined decision logic
+- [ ] Verify ESP-NOW acknowledgments, dropouts and reboots on boards
+- [ ] Verify Bluetooth input, lockout and alarm reset on boards
+- [ ] Test optional camera capture and Groq with a non-private test image
+- [ ] Measure event latency and battery drain

@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+include/secrets.h
+*.exe
+include/vision_secrets.h
+__pycache__/
