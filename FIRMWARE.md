@@ -59,7 +59,7 @@ The desktop C++ tests are optional for flashing. Use the Python interpreter from
    Reset to read the MAC. Repeat with `door` and `hub`. Close the monitor
    before uploading again. The ESP32-CAM requires a serial programming adapter.
 3. Run `python configure.py` in a terminal. Enter the three station MACs,
-   the same fixed channel used by your router and a new 6–12 digit test code.
+   the same fixed channel used by your router and a new six-digit test code.
    The script creates an ignored `include/secrets.h` and refuses to overwrite
    it. Back it up privately. The code is embedded in the hub image.
 4. Run `python -m platformio run -t clean` after adding or removing private headers. Build and flash all three environments again using that configuration.
