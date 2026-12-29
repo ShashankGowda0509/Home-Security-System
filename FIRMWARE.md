@@ -26,7 +26,7 @@ the result is uncertain. Check the hub before submitting again.
 The panel uses local HTTP without TLS. Keep the generated network password
 private, use the dedicated hub network only, and do not expose the server
 to the internet. Anyone joined to the network can read status. This is a
-bench prototype. No background push notifications or remote access are included.
+bench prototype. The panel itself does not send background notifications. Optional cloud monitoring is separate.
 If using optional cloud vision, the router and panel must share a channel.
 Check the radio and panel again when the router disconnects.
 
@@ -41,9 +41,7 @@ g++ -std=c++11 -Wall -Wextra -Iinclude tests/policy.cpp -o policy.exe
 python -m platformio run
 ```
 
-On the development PC the isolated PlatformIO interpreter is
-`../.ec-tools/Scripts/python.exe`. Use that in place of `python` to reuse
-the installed packages. The local compiler is `D:/MinGW/bin/g++.exe`.
+The desktop C++ tests are optional for flashing. Use the Python interpreter from your PlatformIO environment for all build commands.
 
 ## Provisioning
 
@@ -64,7 +62,7 @@ the installed packages. The local compiler is `D:/MinGW/bin/g++.exe`.
    the same fixed channel used by your router and a new 6–12 digit test code.
    The script creates an ignored `include/secrets.h` and refuses to overwrite
    it. Back it up privately. The code is embedded in the hub image.
-4. Build and flash all three environments again using that configuration.
+4. Run `python -m platformio run -t clean` after adding or removing private headers. Build and flash all three environments again using that configuration.
    Keep firmware binaries private. Start the hub and then the door node with
    the door closed. Wait for "Door closed" on the hub monitor.
 5. On a Bluetooth Classic capable phone use an SPP serial terminal, connect

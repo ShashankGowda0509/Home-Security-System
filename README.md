@@ -4,6 +4,39 @@ A three-node ESP32 system that treats a door opening as an intrusion unless a pa
 
 **Status** — Prototype firmware for all three boards. Hardware and live radio behavior remain unverified. See the [software plan](SOFTWARE_PLAN.md) and [build and bench guide](FIRMWARE.md).
 
+## Hardware handoff
+
+The integration branch is `feature/esp32-security-panel`. Before the pull request
+merges, get it from an existing clean clone with
+
+```sh
+git fetch origin
+git switch feature/esp32-security-panel
+git pull --ff-only origin feature/esp32-security-panel
+```
+
+For a new checkout use
+`git clone --branch feature/esp32-security-panel https://github.com/ShashankGowda0509/Home-Security-System.git`.
+After merge, use the updated main branch.
+
+1. Install Python 3 and run `python -m pip install platformio` from the project directory.
+2. Follow the [provisioning steps](FIRMWARE.md#provisioning). The first upload
+   reports the station MAC and stops by design. Map **outside** to the LCD
+   board, **door** to the reed switch board and **hub** to the ESP32-CAM.
+3. Generate one shared configuration on one workstation with `python configure.py`.
+   Use exactly six digits. Clean, rebuild and upload all three boards from that
+   same configuration. Different generated peer keys will prevent communication.
+4. Start with the buzzer disconnected. The PDF and README disagree about the
+   driver. Confirm GPIO12 control with the hardware team before connecting it.
+   Run the [local acceptance tests](FIRMWARE.md#bench-acceptance-tests) first.
+5. Add [Adafruit IO](ADAFRUIT.md) and [vision](FIRMWARE.md#optional-cloud-vision)
+   separately. Cloud credentials are not part of the checkout. Keep private
+   headers, account keys, entry codes and configured firmware binaries out of Git
+   and PR comments. The account owner can configure and flash the hub locally.
+
+When reporting results include the commit, board model, environment name,
+test case, expected and observed behavior. Redact credentials and MAC addresses.
+
 ## Phone panel
 
 Open the [interactive demo](web/index.html), select **Test alarm**, enter the
