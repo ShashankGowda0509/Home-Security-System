@@ -62,8 +62,6 @@ static void visionLoop(void*) {
         Serial.println("Camera failed");
         for (;;) delay(60000);
     }
-    WiFi.begin(ssid, wifiPassword, channel);
-    configTime(0, 0, "pool.ntp.org");
     bool captured = false;
     uint32_t last = 0;
     for (;;) {

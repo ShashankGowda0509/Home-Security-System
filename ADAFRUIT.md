@@ -1,0 +1,74 @@
+# Adafruit IO monitoring
+
+The hub can publish four feeds to a private Adafruit IO account.
+The alarm and password checks remain local. The hub subscribes to no commands.
+Adafruit receives no images, passcodes or microphone recordings. Activity
+patterns can reveal occupancy, so keep feeds and dashboards private.
+
+## Enable on a provisioned hub
+
+1. Replace any key shared in chat or source control through the key menu
+   on [Adafruit IO](https://io.adafruit.com/). Update other devices using
+   the old key. Keep the replacement off GitHub.
+2. Complete [board provisioning](FIRMWARE.md#provisioning). Use a fixed
+   2.4 GHz router channel matching all three nodes. Keep the router on a
+   subnet other than the panel's 192.168.4.0/24.
+3. On Adafruit IO, create any missing private feeds under the default group.
+   Check their keys against the table below. Do not reuse public feeds.
+4. Run `python configure_adafruit.py` from this repository in a terminal.
+   The script uses the ignored local file `adafruit.local.json` if present. Otherwise enter the username and key at the prompts. On rotation, update the local file or move it outside the repository, then move the old generated header outside the repository and rerun the script.
+   With vision disabled, enter the router credentials too. With vision enabled,
+   the hub reuses the credentials in `include/vision_secrets.h`.
+5. The script writes only `include/adafruit_secrets.h`, which Git ignores.
+   It makes no network requests. Keep that file and the compiled binaries
+   private. Run `python -m platformio run -e hub` and follow the
+   [upload instructions](FIRMWARE.md#provisioning) for the hub only.
+6. Watch the 115200 baud monitor for **Adafruit IO connected**. If no
+   updates appear, check the router channel, internet access, clock sync,
+   MQTT port 8883, account username, key and feed permissions.
+   To disable, move the private Adafruit header outside the project and
+   rebuild and flash the hub. Moving the file alone does not change a running board.
+
+## Dashboard and alerts
+
+Create a private dashboard called **Home Security** and add these display blocks.
+
+| Feed key | Display | Meaning |
+| --- | --- | --- |
+| security-alert | Stream | A 1 indicates one or more new intrusions |
+| security-alarm | Indicator | 1 sounding, 0 silent |
+| security-door | Text | 1 open, 0 closed, -1 unknown or stale |
+| security-motion | Stream | Combined motion, vibration and sound counts plus uptime in seconds |
+
+The combined activity feed uses text such as `motion=2 vibration=1 sound=1 uptime=24s`.
+Its counters reset at boot. It refreshes on changes and roughly once per minute while idle.
+Use the latest activity timestamp to check whether the hub is reporting.
+
+For email, if available on your account, add a reactive Action triggered
+by **new data** on `security-alert` and select Email. Use the message
+"HomeEntry detected an unauthorized opening. Check the current door and alarm
+feeds." Use new data because consecutive events can both have value 1.
+Check the [Adafruit email action guide](https://learn.adafruit.com/diy-iot-doorbell-camera-with-memento/enable-email-notifications).
+Email can be delayed. Use the local buzzer as the primary alert.
+
+## Verification and limits
+
+- Confirm uptime advances before trusting a displayed state. An old feed
+  value can remain visible after power or internet loss.
+- With the door closed, authorize once and open it. No alert should arrive.
+  Close and reopen without authorization. Check the buzzer, alert feed,
+  alarm feed and email separately. Close and reset locally. The alarm
+  feed should return to 0 without a second alert.
+- Repeat with internet disconnected and the router still on. If the hub stays
+  powered, an intrusion that starts and clears offline is flagged after
+  reconnect. Multiple pending events can merge. Short door transitions
+  may be missed by the dashboard. Counters reset at boot.
+- MQTT uses the ESP32 certificate bundle, TLS and QoS 1. New messages are
+  spaced at least three seconds apart. Other projects share the account
+  quota. Retries can duplicate messages and delivery is not guaranteed.
+  See the [Adafruit MQTT reference](https://io.adafruit.com/api/docs/mqtt).
+- Test memory availability with the panel open during a camera request and
+  an MQTT reconnect. Monitor radio behavior during Wi-Fi scans. The three
+  ESP32 boards share a channel. Hardware testing is still required.
+- Desktop checks use `g++ -std=c++11 -Iinclude tests/telemetry.cpp -o telemetry.exe`
+  followed by `./telemetry.exe`. These tests need no cloud credentials.

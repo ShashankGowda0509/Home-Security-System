@@ -11,6 +11,10 @@ demo password **123456** and press **Turn off alarm**. The provisioned hub
 serves the live page over its own local Wi-Fi network. See the
 [phone setup guide](FIRMWARE.md#phone-security-panel) before using it.
 
+## Optional Adafruit IO monitoring
+
+Follow the [Adafruit IO guide](ADAFRUIT.md) to publish door and alarm status, intrusion alerts, sensor counts and uptime over MQTT with TLS. Publishing is disabled until a private configuration is present. Alarm reset stays local.
+
 ## Architecture
 
 ```mermaid
@@ -19,6 +23,7 @@ flowchart LR
     U -- Local Wi-Fi panel --> H
     N1 -- ESP-NOW --> H[Node 3: Hub<br/>ESP32-CAM + PIR + sound + buzzer]
     N2[Node 2: Door<br/>ESP32 + reed + vibration] -- ESP-NOW --> H
+    H -- MQTT over TLS --> A[Adafruit IO feeds]
     H -- Wi-Fi / HTTPS --> G[Groq vision API]
 ```
 

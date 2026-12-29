@@ -87,6 +87,10 @@ the installed packages. The local compiler is `D:/MinGW/bin/g++.exe`.
 | Reboot each node and repeat | Check counter continuity, alarm persistence and fresh door report |
 | Trigger vibration, sound or motion alone | Serial evidence, no change to authorization |
 
+## Optional remote monitoring
+
+See [Adafruit IO setup](ADAFRUIT.md) for feed keys, dashboard blocks and email alerts. Camera processing is optional.
+
 ## Optional cloud vision
 
 Leave disabled for local testing. Enabling this feature sends camera images
@@ -132,5 +136,5 @@ before a live test. The camera task runs separately and cannot clear the alarm.
 - Test actual sensor polarity and sensitivity. Short digital pulses can be
   missed. The design assumes active-high motion, sound and vibration.
   The hub logs evidence without assigning a numerical confidence score.
-- No remote notifications, independent power-loss alarm or automatic
+- Remote alerts require a configured Adafruit IO Action. No independent power-loss alarm or automatic
   reconnection guarantee. This prototype requires physical validation.

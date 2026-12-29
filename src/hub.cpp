@@ -1,5 +1,6 @@
 #include "radio.h"
 #include "vision.h"
+#include "adafruit.h"
 
 Policy policy;
 Sequence history[2];
@@ -10,6 +11,7 @@ const char* counters[] = {"outside", "door"};
 
 void updateBuzzer() {
     digitalWrite(buzzer, policy.alarm ? HIGH : LOW);
+    cloud.alarm(policy.alarm);
 }
 
 #include "panel.h"
@@ -32,6 +34,7 @@ void process(const Received& r) {
             seq.result = policy.code(strlen(passcode) == 6 && !strcmp(passcode, p.digits), millis());
             nv.putUChar("failures", policy.failures);
         } else if (p.event == Shake) {
+            cloud.shake();
             Serial.println("Vibration");
         } else {
             lastDoor = millis();
@@ -60,6 +63,7 @@ void setup() {
     startRadio(Hub);
     for (int i = 0; i < 2; ++i) history[i].last = nv.getULong64(counters[i]);
     policy.alarm = nv.getBool("alarm");
+    cloud.restore(policy.alarm);
     updateBuzzer();
     policy.failures = nv.getUChar("failures");
     policy.lockedAt = millis();
@@ -67,6 +71,7 @@ void setup() {
     motion.begin(13, INPUT);
     soundSensor.begin(14, INPUT);
     startPanel();
+    startCloud();
     startVision();
 }
 
@@ -83,10 +88,15 @@ void loop() {
     while (xQueueReceive(inbox, &r, 0)) process(r);
     if (exitKey.edge() && !exitKey.stable) policy.exitButton(millis());
     if (motion.edge() && motion.stable) {
+        cloud.motion();
         Serial.println("Motion");
         if (policy.alarm) requestVision();
     }
-    if (soundSensor.edge(5) && soundSensor.stable) Serial.println("Sound");
+    if (soundSensor.edge(5) && soundSensor.stable) {
+        cloud.sound();
+        Serial.println("Sound");
+    }
     servicePanel();
+    cloud.sync(policy.known ? int(policy.open) : -1);
     delay(2);
 }
