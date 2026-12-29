@@ -9,6 +9,10 @@
 body:not(.waiting) .pending,.danger .pending{display:none}
 footer li{gap:12px}footer time{white-space:nowrap}
 @media(max-width:740px){.hero{min-height:0}.modes{order:3;width:100%}.modes>*{flex:1;text-align:center}.controls .row{padding:10px 0}}
+#camera{width:100%;margin:0 0 18px}#frame{display:block;width:100%;max-height:315px;object-fit:contain;background:#081e28;border-radius:14px}
+#camera figcaption{margin-top:9px;font-size:13px;color:#e5f4f7}#cameraNote{display:block;color:#ffda92}
+#cameraButton{padding:6px 12px;font-size:13px;margin:0 0 12px;background:#ffffff1a;color:white}
+@media(max-width:740px){#frame{max-height:230px}}
 </style>
 <header>
 <div class="brand"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11H3zM9 21v-8h6v8"/></svg>HomeEntry</div>
@@ -17,7 +21,12 @@ footer li{gap:12px}footer time{white-space:nowrap}
 </header>
 <div class="grid">
 <section class="hero">
-<div class="orbit"><svg viewBox="0 0 32 32"><path d="M16 2 28 7v8c0 7-5 12-12 15C9 27 4 22 4 15V7z"/><path class="ok" d="m10 16 4 4 8-9"/><path class="warn" d="M16 10v7m0 5v.1"/><path class="pending" d="M10 15h1m4.5 0h1m4.5 0h1"/></svg></div>
+<figure id="camera" hidden>
+<img id="frame" alt="Latest ESP32 camera photo">
+<figcaption>Latest photo · <time id="photoTime"></time><span id="cameraNote"></span></figcaption>
+</figure>
+<button id="cameraButton" hidden>Hide photo</button>
+<div class="orbit" id="orbit"><svg viewBox="0 0 32 32"><path d="M16 2 28 7v8c0 7-5 12-12 15C9 27 4 22 4 15V7z"/><path class="ok" d="m10 16 4 4 8-9"/><path class="warn" d="M16 10v7m0 5v.1"/><path class="pending" d="M10 15h1m4.5 0h1m4.5 0h1"/></svg></div>
 <h1 id="title">Connecting</h1><p id="detail">Checking Adafruit IO…</p>
 <div class="row">Front door<strong id="door">Unknown</strong></div>
 </section>
@@ -97,6 +106,44 @@ function paint(s){
  if(danger&&$('alert').textContent!==text)$('alert').textContent=text;
  document.title=(danger?'Alert · ':'')+'HomeEntry · Live';
 }
+let photoId,photoURL,fetching=false,hidePhoto=false,retryAt=0;
+function showCamera(){
+ const visible=!!photoURL&&!hidePhoto;
+ $('camera').hidden=!visible;
+ $('orbit').hidden=visible;
+ $('cameraButton').hidden=!photoURL;
+ $('cameraButton').textContent=visible?'Hide photo':'Show photo';
+}
+$('cameraButton').onclick=()=>{hidePhoto=!hidePhoto;showCamera()};
+async function updateCamera(s){
+ const photo=s.photo;
+ if(!photo)return;
+ const older=s.warning&&/camera/i.test(s.warning.value)&&photo.at<s.warning.at;
+ $('cameraNote').textContent=older?'This photo predates the latest camera warning.':'';
+ if(photo.id===photoId||fetching||Date.now()<retryAt)return;
+ fetching=true;
+ let url;
+ try{
+  const res=await fetch('/photo/'+encodeURIComponent(photo.id),{
+   headers:{'X-HomeEntry':'monitor'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!res.ok)throw Error();
+  url=URL.createObjectURL(await res.blob());
+  const next=new Image();next.src=url;await next.decode();
+  if(previous?.photo?.id!==photo.id)return;
+  $('frame').src=url;
+  if(photoURL)URL.revokeObjectURL(photoURL);
+  photoURL=url;url=null;photoId=photo.id;
+  $('photoTime').textContent=fmt(photo.at);
+  showCamera();
+  activity('Camera photo received · '+fmt(photo.at));
+ }catch{
+  retryAt=Date.now()+15000;
+  activity('Camera photo unavailable. Retrying…');
+ }finally{
+  if(url)URL.revokeObjectURL(url);
+  fetching=false;
+ }
+}
 function apply(s){
  const first=!previous;
  if(first||s.online!==previous.online)activity(s.online?'Connected to Adafruit IO':'Waiting for MQTT connection');
@@ -125,7 +172,7 @@ function apply(s){
   }
  }
  if(trigger&&!pending){pending=true;sound()}
- previous=s;paint(s);
+ previous=s;paint(s);updateCamera(s);
 }
 async function poll(){
  if(loading)return;

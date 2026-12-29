@@ -1,6 +1,7 @@
 """Loopback-only HomeEntry monitor. No cloud credentials are served to browsers."""
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64
 import http.client
 import json
 import re
@@ -11,7 +12,7 @@ import paho.mqtt.client as mqtt
 from notify import ROOT, account
 
 FEEDS = {"warning": "intruder-alert", "alert": "security-alert", "alarm": "security-alarm",
-         "door": "security-door", "motion": "security-motion"}
+         "door": "security-door", "motion": "security-motion", "photo": "intruder-photo"}
 PORT = 8766
 WEB = ROOT / "web"
 
@@ -20,6 +21,7 @@ class Monitor:
     def __init__(self):
         self.lock = threading.Lock()
         self.records = {}
+        self.jpeg = None
         self.connected = threading.Event()
         self.sync = threading.Event()
         self.synced = 0
@@ -30,7 +32,17 @@ class Monitor:
             return
         value = str(row["value"]).strip()
         stamp = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")).timestamp()
-        if name == "warning":
+        if name == "photo":
+            if len(value) > 1024 * 1024:
+                return
+            try:
+                jpeg = base64.b64decode("".join(value.removeprefix("data:image/jpeg;base64,").split()), validate=True)
+            except ValueError:
+                return
+            if not jpeg.startswith(b"\xff\xd8\xff") or not jpeg.endswith(b"\xff\xd9"):
+                return
+            value = "JPEG"
+        elif name == "warning":
             if not re.match(r"^(WARNING|ALERT|INTRUDER|INTRUSION)\b", value, re.I) and value != "1":
                 return
             value = "Sensor alert" if value == "1" else " ".join(value.split())[:140]
@@ -51,7 +63,15 @@ class Monitor:
             previous = self.records.get(name)
             if previous and (stamp, str(row["id"])) <= (previous["at"], previous["id"]):
                 return
+            if name == "photo":
+                self.jpeg = jpeg
             self.records[name] = {"value": value, "at": stamp, "id": str(row["id"])}
+
+    def photo(self, record_id):
+        with self.lock:
+            if self.records.get("photo", {}).get("id") == record_id:
+                return self.jpeg
+            return None
 
     def snapshot(self):
         with self.lock:
@@ -66,7 +86,7 @@ class Monitor:
                 conn.request("GET", f"/api/v2/{user}/feeds/{feed}/data?limit={limit}",
                              headers={"X-AIO-Key": key})
                 response = conn.getresponse()
-                if response.status == 404 and name == "warning":
+                if response.status == 404 and name in ("warning", "photo"):
                     response.read()
                     continue
                 if response.status != 200:
@@ -131,11 +151,17 @@ class Panel(BaseHTTPRequestHandler):
             return self.send_error(403)
         route = self.path.split("?")[0]
         mime = "text/html; charset=utf-8"
-        if route == "/cloud":
+        if route == "/cloud" or route.startswith("/photo/"):
             if self.headers.get("X-HomeEntry") != "monitor":
                 return self.send_error(403)
-            mime = "application/json"
-            content = json.dumps(self.server.monitor.snapshot()).encode()
+            if route == "/cloud":
+                mime = "application/json"
+                content = json.dumps(self.server.monitor.snapshot()).encode()
+            else:
+                mime = "image/jpeg"
+                content = self.server.monitor.photo(route[7:])
+                if content is None:
+                    return self.send_error(404)
         elif route in ("/", "/index.html", "/demo"):
             page = (WEB / "index.html").read_text(encoding="utf-8")
             if route == "/demo":
@@ -149,7 +175,7 @@ class Panel(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)

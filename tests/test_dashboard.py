@@ -1,4 +1,5 @@
 import unittest
+import base64
 from dashboard import Monitor
 
 
@@ -35,6 +36,19 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(state["warning"]["value"], "WARNING: loud noise detected")
         self.assertNotIn("alarm", state)
         self.assertNotIn("alert", state)
+
+    def test_camera_data_is_separate_and_ordered(self):
+        data = b"\xff\xd8\xff" + b"camera" + b"\xff\xd9"
+        encoded = base64.b64encode(data).decode()
+        self.event("photo", encoded, "02", 2)
+        self.event("photo", "not a JPEG", "03", 3)
+        self.event("photo", "data:image/jpeg;base64," + encoded, "01", 1)
+        self.assertEqual(self.m.photo("02"), data)
+        self.assertIsNone(self.m.photo("01"))
+        self.assertNotIn(encoded, str(self.m.snapshot()))
+        self.event("photo", encoded, "04", 4)
+        self.assertIsNone(self.m.photo("02"))
+        self.assertNotIn("alarm", self.m.snapshot())
 
     def test_no_fake_heartbeat(self):
         self.event("motion", "TEST simulated motion=1 vibration=0 sound=0 abc")

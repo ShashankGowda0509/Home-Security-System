@@ -58,6 +58,13 @@ The hub and laptop need internet access but can use different Wi-Fi networks.
 MQTT over TLS delivers events. The page checks its local service every second.
 HTTPS history refreshes on reconnect and periodically as a fallback.
 
+- The laptop subscribes to the partner camera's private `intruder-photo`
+  feed. Send a Base64 JPEG up to 1 MiB encoded. The latest valid frame is
+  held in memory and shown with its own feed timestamp. Warnings and photos
+  arrive independently. The display flags a photo older than the current
+  camera warning. **Hide photo** hides it on screen without deleting it
+  from Adafruit. Anyone with access to the local monitor can view the
+  image, so run it only on a trusted computer.
 - The laptop also listens to the partner board's `intruder-alert` feed.
   It displays text starting with WARNING, ALERT, INTRUDER or INTRUSION
   and accepts 1. Each new matching record can sound the laptop alert.
