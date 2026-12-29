@@ -31,12 +31,12 @@ patterns can reveal occupancy, so keep feeds and dashboards private.
 
 ## Dashboard and alerts
 
-Create a private dashboard called **Home Security** and add these display blocks.
+The project account has a private **Home Security** dashboard. For another account, create these four display blocks.
 
 | Feed key | Display | Meaning |
 | --- | --- | --- |
 | security-alert | Stream | A 1 indicates one or more new intrusions |
-| security-alarm | Indicator | 1 sounding, 0 silent |
+| security-alarm | Gauge | 1 sounding, 0 silent |
 | security-door | Text | 1 open, 0 closed, -1 unknown or stale |
 | security-motion | Stream | Combined motion, vibration and sound counts plus uptime in seconds |
 
@@ -50,6 +50,19 @@ by **new data** on `security-alert` and select Email. Use the message
 feeds." Use new data because consecutive events can both have value 1.
 Check the [Adafruit email action guide](https://learn.adafruit.com/diy-iot-doorbell-camera-with-memento/enable-email-notifications).
 Email can be delayed. Use the local buzzer as the primary alert.
+
+## Check cloud access without a board
+
+Install the desktop test dependency with `python -m pip install paho-mqtt==2.1.0`.
+Run `python tests/cloud_check.py` for a read-only check of the four private feeds.
+The tool reads the local credentials if present. Otherwise it prompts for the
+username and key. It never reads credentials from the firmware binary.
+
+To test the same MQTT port as the hub, run `python tests/cloud_check.py --publish-test`.
+This writes one labeled simulated record to **security-motion** and verifies
+it over HTTPS. The record remains in the activity stream. No alarm event is sent.
+If port 8883 is blocked, `--websockets` tests the desktop client over port 443
+instead. The ESP32 still needs port 8883.
 
 ## Verification and limits
 
