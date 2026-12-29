@@ -27,6 +27,15 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.m.snapshot()["door"]["value"], -1)
         self.assertNotIn("alarm", self.m.snapshot())
 
+    def test_partner_warning_is_independent_of_alarm(self):
+        self.event("warning", "WARNING: motion detected")
+        self.event("warning", "WARNING: loud noise detected", "02", 2)
+        self.event("warning", "OK", "03", 3)
+        state = self.m.snapshot()
+        self.assertEqual(state["warning"]["value"], "WARNING: loud noise detected")
+        self.assertNotIn("alarm", state)
+        self.assertNotIn("alert", state)
+
     def test_no_fake_heartbeat(self):
         self.event("motion", "TEST simulated motion=1 vibration=0 sound=0 abc")
         self.assertIn("test", self.m.snapshot())

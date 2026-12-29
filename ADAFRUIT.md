@@ -58,6 +58,12 @@ The hub and laptop need internet access but can use different Wi-Fi networks.
 MQTT over TLS delivers events. The page checks its local service every second.
 HTTPS history refreshes on reconnect and periodically as a fallback.
 
+- The laptop also listens to the partner board's `intruder-alert` feed.
+  It displays text starting with WARNING, ALERT, INTRUDER or INTRUSION
+  and accepts 1. Each new matching record can sound the laptop alert.
+  Sensor warnings are separate from confirmed intrusions and do not
+  supply door, buzzer or heartbeat data. The email notifier continues
+  to watch only `security-alert`.
 - Each new `security-alert` record with value `1` raises the banner, even when
   the last physical alarm state is silent. A new active `security-alarm` also
   raises it. Acknowledgment only silences the laptop. Repeated events can ring again.

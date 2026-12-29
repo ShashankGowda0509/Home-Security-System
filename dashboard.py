@@ -10,7 +10,8 @@ import time
 import paho.mqtt.client as mqtt
 from notify import ROOT, account
 
-FEEDS = ("alert", "alarm", "door", "motion")
+FEEDS = {"warning": "intruder-alert", "alert": "security-alert", "alarm": "security-alarm",
+         "door": "security-door", "motion": "security-motion"}
 PORT = 8766
 WEB = ROOT / "web"
 
@@ -29,7 +30,11 @@ class Monitor:
             return
         value = str(row["value"]).strip()
         stamp = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")).timestamp()
-        if name == "alert":
+        if name == "warning":
+            if not re.match(r"^(WARNING|ALERT|INTRUDER|INTRUSION)\b", value, re.I) and value != "1":
+                return
+            value = "Sensor alert" if value == "1" else " ".join(value.split())[:140]
+        elif name == "alert":
             if value != "1":
                 return
             value = str(row["id"])
@@ -56,11 +61,14 @@ class Monitor:
     def history(self, user, key):
         conn = http.client.HTTPSConnection("io.adafruit.com", timeout=8)
         try:
-            for name in FEEDS:
+            for name, feed in FEEDS.items():
                 limit = 20 if name == "alert" else 1
-                conn.request("GET", f"/api/v2/{user}/feeds/security-{name}/data?limit={limit}",
+                conn.request("GET", f"/api/v2/{user}/feeds/{feed}/data?limit={limit}",
                              headers={"X-AIO-Key": key})
                 response = conn.getresponse()
+                if response.status == 404 and name == "warning":
+                    response.read()
+                    continue
                 if response.status != 200:
                     raise OSError("History unavailable")
                 for row in reversed(json.loads(response.read())):
@@ -80,7 +88,7 @@ class Monitor:
             time.sleep(1)
 
     def start(self, user, key):
-        topics = {f"{user}/feeds/security-{name}/json": name for name in FEEDS}
+        topics = {f"{user}/feeds/{feed}/json": name for name, feed in FEEDS.items()}
 
         def connect(client, userdata, flags, reason, properties):
             if not reason.is_failure:
@@ -90,7 +98,7 @@ class Monitor:
             if len(reasons) == len(topics) and not any(r.is_failure for r in reasons):
                 self.connected.set()
                 self.sync.set()
-                print("Subscribed to four security feeds.", flush=True)
+                print("Subscribed to security feeds.", flush=True)
 
         def message(client, userdata, msg):
             try:

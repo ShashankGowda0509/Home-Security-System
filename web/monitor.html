@@ -25,6 +25,7 @@ footer li{gap:12px}footer time{white-space:nowrap}
 <h2>Remote monitor</h2>
 <div id="alert" role="alert" hidden></div>
 <button id="ack" hidden>Acknowledge &amp; silence laptop</button>
+<div class="row">ESP32 warning<b id="warning">None reported</b></div>
 <div class="row">Physical alarm<b id="alarm">Unknown</b></div>
 <div class="row">Last hub update<b id="last">Waiting</b></div>
 <div class="row">Last intrusion<b id="event">Checking…</b></div>
@@ -37,6 +38,7 @@ footer li{gap:12px}footer time{white-space:nowrap}
 <script>
 const $=id=>document.getElementById(id);
 const fmt=at=>new Date(at*1000).toLocaleString();
+let pendingWarning=false, pendingIntrusion=false, seenWarning;
 let audio,ring,enabled=false,pending=false,seenAlert,seenAlarm,previous,loading=false;
 function activity(label){
  const row=document.createElement('li'),time=document.createElement('time');
@@ -64,7 +66,8 @@ $('sound').onclick=async()=>{
  }catch{enabled=false;sound();$('hint').textContent='Audio unavailable. Check the browser sound settings.'}
 };
 $('ack').onclick=()=>{
- pending=false;sound();activity('Acknowledged on this device');
+ pending=false;pendingWarning=false;pendingIntrusion=false;sound();activity('Acknowledged on this device');
+ if(seenWarning)try{localStorage.setItem('homeentry.warningAck',seenWarning)}catch{}
  if(seenAlert)try{localStorage.setItem('homeentry.ack',seenAlert)}catch{}
  if(seenAlarm)try{localStorage.setItem('homeentry.alarmAck',seenAlarm)}catch{}
  paint(previous);
@@ -81,15 +84,16 @@ function paint(s){
  document.body.classList.toggle('danger',danger);
  document.body.classList.toggle('waiting',!fresh);
  $('link').textContent=source;$('link').classList.toggle('offline',!s?.online);
- $('title').textContent=pending?'Intrusion alert':active?'Alarm reported':!recent?'Connection lost':!s.motion?'Waiting for hub':!fresh?'Hub update overdue':s.door?.value===1?'Door open':'Monitoring';
- $('detail').textContent=!recent?'Reconnecting. Current status unknown.':!fresh?'Listening for alerts. No recent hub heartbeat.':active?'The hub reported an active alarm.':'Receiving hub activity through Adafruit IO';
+ $('title').textContent=pendingIntrusion?'Intrusion alert':pendingWarning?'Sensor warning':active?'Alarm reported':!recent?'Connection lost':!s.motion?(s.warning?'Listening for alerts':'Waiting for hub'):!fresh?'Hub update overdue':s.door?.value===1?'Door open':'Monitoring';
+ $('detail').textContent=!recent?'Reconnecting. Current status unknown.':pendingWarning?s.warning.value:!fresh?'No recent hub heartbeat. Door and alarm status may be unavailable.':active?'The hub reported an active alarm.':'Receiving hub activity through Adafruit IO';
  const data=s||previous;
  $('alarm').textContent=data?.alarm?(active||data.alarm.value===1?'Active':'Silent')+(fresh?'':' · last known'):'Unknown';
  $('door').textContent=data?.door&&data.door.value!==-1?(data.door.value?'Open':'Closed')+(fresh?'':' · last known'):'Unknown';
+ $('warning').textContent=data?.warning?data.warning.value+' · '+fmt(data.warning.at):'None reported';
  $('last').textContent=data?.motion?fmt(data.motion.at):'No heartbeat';
  $('event').textContent=data?.alert?fmt(data.alert.at):s?.synced?'None reported':'Unknown';
  $('ack').hidden=!pending;$('alert').hidden=!danger;
- const text=pending?'An intrusion was reported. Check the door and alarm status.':'Alarm still reported active. Reset it locally at the hub.';
+ const text=pendingWarning&&!pendingIntrusion?'ESP32 '+data.warning.value:pending?'An intrusion was reported. Check the door and alarm status.':'Alarm still reported active. Reset it locally at the hub.';
  if(danger&&$('alert').textContent!==text)$('alert').textContent=text;
  document.title=(danger?'Alert · ':'')+'HomeEntry · Live';
 }
@@ -111,6 +115,14 @@ function apply(s){
   if(s.alarm.value===1&&previous?.alarm?.value!==1&&!acknowledged('homeentry.alarmAck',seenAlarm)){
    trigger=true;activity('Physical alarm reported active');
   }else if(s.alarm.value===0&&previous?.alarm?.value===1)activity('Physical alarm reset');
+ }
+ if(trigger)pendingIntrusion=true;
+ if(s.warning&&seenWarning!==s.warning.id){
+  seenWarning=s.warning.id;
+  activity(s.warning.value+' · '+fmt(s.warning.at));
+  if(!acknowledged('homeentry.warningAck',seenWarning)&&(s.now-s.warning.at<120||previous?.synced&&s.warning.at>=previous.synced-1)){
+   pendingWarning=true;trigger=true;
+  }
  }
  if(trigger&&!pending){pending=true;sound()}
  previous=s;paint(s);
