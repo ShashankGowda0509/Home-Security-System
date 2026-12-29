@@ -46,7 +46,7 @@ serves the live page over its own local Wi-Fi network. See the
 
 ## Optional Adafruit IO monitoring
 
-Follow the [Adafruit IO guide](ADAFRUIT.md) to publish door and alarm status, intrusion alerts, sensor counts and uptime over MQTT with TLS. Publishing is disabled until a private configuration is present. Alarm reset stays local.
+Follow the [Adafruit IO guide](ADAFRUIT.md) to publish door and alarm status, intrusion alerts, sensor counts and uptime over MQTT with TLS. Publishing is disabled until a private configuration is present. Alarm reset stays local. For optional intrusion email, use the [hosted Action or Python notifier](ADAFRUIT.md#email-alerts).
 
 ## Architecture
 

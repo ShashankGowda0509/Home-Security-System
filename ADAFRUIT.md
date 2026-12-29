@@ -44,12 +44,52 @@ The combined activity feed uses text such as `motion=2 vibration=1 sound=1 uptim
 Its counters reset at boot. It refreshes on changes and roughly once per minute while idle.
 Use the latest activity timestamp to check whether the hub is reporting.
 
+## Email alerts
+
+Choose one method to avoid duplicate emails. Neither method replaces the local alarm.
+
+### Adafruit hosted Action
+
 For email, if available on your account, add a reactive Action triggered
 by **new data** on `security-alert` and select Email. Use the message
 "HomeEntry detected an unauthorized opening. Check the current door and alarm
 feeds." Use new data because consecutive events can both have value 1.
 Check the [Adafruit email action guide](https://learn.adafruit.com/diy-iot-doorbell-camera-with-memento/enable-email-notifications).
 Email can be delayed. Use the local buzzer as the primary alert.
+
+### Python email notifier
+
+If the hosted Action is unavailable, run one copy of `notify.py` on an
+always-on computer with Python 3.10 or newer. It reads the private
+`security-alert` feed over HTTPS. It never writes to the feed or changes
+the alarm. Use your Adafruit IO username and key in environment variables
+`AIO_USERNAME` and `AIO_KEY`, or reuse the ignored `adafruit.local.json`
+file with fields `username` and `key`. The file takes precedence.
+
+Run `python notify.py` to verify feed access without sending mail. Then
+use the settings from your email provider. Example in PowerShell
+
+```powershell
+$env:HOMEENTRY_SMTP_HOST = "smtp.example.org"
+$env:HOMEENTRY_SMTP_PORT = "465"
+$env:HOMEENTRY_EMAIL = "your-address@example.org"
+python notify.py --watch
+```
+
+Use port 465 for implicit TLS or 587 for STARTTLS. The prompt accepts the
+provider's SMTP app password. Unattended deployments may supply it via
+`HOMEENTRY_SMTP_PASSWORD` from a secret manager. The authenticated mailbox
+is also the sole recipient. Never commit passwords or use your Adafruit
+key as an email password.
+
+The first run skips historical events. The notifier checks every 15 seconds,
+groups new records with value 1 into one message and stores a local cursor.
+It retries failures after 60 seconds. Keep the same cursor file across
+restarts. Only the latest 100 retained records are checked. Long outages may
+lose events, and a crash after mail submission can cause a duplicate.
+Stop with Ctrl+C. Mail server acceptance does not confirm inbox delivery.
+
+Run offline tests with `python -m unittest discover -s tests -p test_notify.py`.
 
 ## Check cloud access without a board
 
