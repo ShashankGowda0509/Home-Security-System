@@ -18,7 +18,7 @@ flowchart LR
 
 | Node | Board | Peripherals |
 |---|---|---|
-| 1. Outside door | ESP32 DevKit (original ESP32) | 16x2 I2C LCD, level shifter, push button |
+| 1. Outside door | ESP32 DevKit (original ESP32) | 16x2 I2C LCD, push button, two 4.7 k resistors |
 | 2. Door, inside face | ESP32 DevKit | Magnetic reed switch, SW-420 vibration module |
 | 3. Hub | AI Thinker ESP32-CAM | HC-SR501 PIR, LM393 sound module, buzzer + NPN driver, push button |
 
@@ -30,7 +30,7 @@ Full diagrams: `intruder_system_wiring.pdf`
 
 | Node | Signal | GPIO |
 |---|---|---|
-| 1 | LCD SDA / SCL (through level shifter) | 21 / 22 |
+| 1 | LCD SDA / SCL (direct) | 21 / 22 |
 | 1 | Push button to GND | 33 |
 | 2 | Reed switch to GND | 33 |
 | 2 | Vibration DO | 32 |
@@ -65,6 +65,7 @@ The 30 s window and sensor weighting are starting values to tune.
 
 ## Known limitations
 
+- The LCD runs at 5 V without a level shifter. Remove the backpack's SDA/SCL pull-ups and add 4.7 k pull-ups to 3V3. A 3.3 V high is slightly below the backpack chip's rated threshold, so test it.
 - Images of the home are sent to a third-party service.
 - No alert or detection if power fails. Cloud checks stop if the internet drops.
 - The outside node is physically exposed to tampering.
