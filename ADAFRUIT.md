@@ -44,6 +44,34 @@ The combined activity feed uses text such as `motion=2 vibration=1 sound=1 uptim
 Its counters reset at boot. It refreshes on changes and roughly once per minute while idle.
 Use the latest activity timestamp to check whether the hub is reporting.
 
+## Live laptop dashboard
+
+Use the same Adafruit IO account as the hub. The Python process reads
+`adafruit.local.json` from the repository root (fields `username` and `key`),
+or uses `AIO_USERNAME` and `AIO_KEY` from the environment when that file is
+absent. Keep the file private. The browser only receives selected feed data.
+Other local users on the same computer can access the loopback monitor.
+
+Install `paho-mqtt==2.1.0` and run `python dashboard.py`. Visit
+[the local monitor](http://127.0.0.1:8766/) and enable sound in that tab.
+The hub and laptop need internet access but can use different Wi-Fi networks.
+MQTT over TLS delivers events. The page checks its local service every second.
+HTTPS history refreshes on reconnect and periodically as a fallback.
+
+- Each new `security-alert` record with value `1` raises the banner, even when
+  the last physical alarm state is silent. A new active `security-alarm` also
+  raises it. Acknowledgment only silences the laptop. Repeated events can ring again.
+- A standalone `security-alert` does not change the physical buzzer state.
+  The hub reports that separately on `security-alarm`. Door values are
+  0 closed, 1 open and -1 unknown. After 120 seconds without a valid activity
+  heartbeat, displayed readings are marked as last known.
+- The monitor uses the latest intrusion record. On opening, older events
+  are shown as history. Keep the server and browser awake. Browser throttling,
+  network outages and audio restrictions can delay or prevent warnings.
+- Test without sending an intrusion using the labeled activity test below.
+  Demo clicks never publish. Run `node tests/monitor.cjs` and
+  `python -m unittest discover -s tests` for local checks.
+
 ## Email alerts
 
 Choose one method to avoid duplicate emails. Neither method replaces the local alarm.

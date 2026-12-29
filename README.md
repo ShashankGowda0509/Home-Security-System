@@ -37,6 +37,21 @@ After merge, use the updated main branch.
 When reporting results include the commit, board model, environment name,
 test case, expected and observed behavior. Redact credentials and MAC addresses.
 
+## Live remote monitoring on a laptop
+
+Run the following in the repository with Python 3.10+ and the project Adafruit IO
+credentials configured as described in the [monitor guide](ADAFRUIT.md#live-laptop-dashboard).
+
+```sh
+python -m pip install paho-mqtt==2.1.0
+python dashboard.py
+```
+
+Open [HomeEntry Live](http://127.0.0.1:8766/) and click **Enable sound**.
+The server binds only to this computer. Keep it running and leave the tab open.
+**Demo** opens a separate simulation. Opening the HTML file directly always runs
+the demo. Physical reset and entry authorization remain on the local hub.
+
 ## Phone panel
 
 Open the [interactive demo](web/index.html), select **Test alarm**, enter the

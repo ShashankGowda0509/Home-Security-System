@@ -1,0 +1,131 @@
+<main>
+<style>
+[hidden]{display:none!important}header{flex-wrap:wrap}.modes{display:flex;align-items:center;gap:4px;padding:4px;background:#dfe8eb;border-radius:12px;font-size:14px;font-weight:650}
+.modes a,.modes span{padding:7px 15px;color:#375864;text-decoration:none;border-radius:9px}.modes span{background:white;color:#02695e;box-shadow:0 1px 4px #1c364514}
+.controls .row{padding:15px 0;border-top:1px solid #e0e9ed}.controls b{text-align:right}.controls h2{margin-bottom:8px}
+#sound{background:#01786d;color:white;width:100%;margin-top:8px}#ack{background:#ae2639;color:white;margin:0 0 12px}
+#alert{margin:10px 0 14px}.meta{margin-top:14px;font-size:13px;color:#526871}.hero{min-height:400px}.offline:before{background:#c2681e}
+#door{color:inherit}.waiting .ok{display:none}.waiting:not(.danger) .orbit{color:#ffe0ac}
+body:not(.waiting) .pending,.danger .pending{display:none}
+footer li{gap:12px}footer time{white-space:nowrap}
+@media(max-width:740px){.hero{min-height:0}.modes{order:3;width:100%}.modes>*{flex:1;text-align:center}.controls .row{padding:10px 0}}
+</style>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11H3zM9 21v-8h6v8"/></svg>HomeEntry</div>
+<nav class="modes"><span aria-current="page">Live</span><a href="/demo" target="_blank" rel="noopener">Demo ↗</a></nav>
+<div class="led offline" id="link">Connecting</div>
+</header>
+<div class="grid">
+<section class="hero">
+<div class="orbit"><svg viewBox="0 0 32 32"><path d="M16 2 28 7v8c0 7-5 12-12 15C9 27 4 22 4 15V7z"/><path class="ok" d="m10 16 4 4 8-9"/><path class="warn" d="M16 10v7m0 5v.1"/><path class="pending" d="M10 15h1m4.5 0h1m4.5 0h1"/></svg></div>
+<h1 id="title">Connecting</h1><p id="detail">Checking Adafruit IO…</p>
+<div class="row">Front door<strong id="door">Unknown</strong></div>
+</section>
+<section class="controls">
+<h2>Remote monitor</h2>
+<div id="alert" role="alert" hidden></div>
+<button id="ack" hidden>Acknowledge &amp; silence laptop</button>
+<div class="row">Physical alarm<b id="alarm">Unknown</b></div>
+<div class="row">Last hub update<b id="last">Waiting</b></div>
+<div class="row">Last intrusion<b id="event">Checking…</b></div>
+<button id="sound">Enable sound</button>
+<p class="meta" id="hint">Keep this page open. Sound plays on this device only. Reset the physical alarm at the hub.</p>
+</section>
+</div>
+<footer><h3>Recent activity</h3><ol id="log"></ol><small>Live monitoring is read-only. Demo events stay in the demo tab.</small></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=at=>new Date(at*1000).toLocaleString();
+let audio,ring,enabled=false,pending=false,seenAlert,seenAlarm,previous,loading=false;
+function activity(label){
+ const row=document.createElement('li'),time=document.createElement('time');
+ time.textContent=new Date().toLocaleTimeString();
+ row.append(label,time);$('log').prepend(row);
+ if($('log').children.length>6)$('log').lastChild.remove();
+}
+function beep(){
+ if(!enabled||!pending)return;
+ const tone=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+ tone.frequency.value=760;
+ gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.09,t+.025);
+ gain.gain.linearRampToValueAtTime(0,t+.43);
+ tone.connect(gain);gain.connect(audio.destination);tone.start(t);tone.stop(t+.45);
+}
+function sound(){
+ clearInterval(ring);
+ if(enabled&&pending){beep();ring=setInterval(beep,1600)}
+ $('sound').textContent=enabled?'Disable sound':'Enable sound';
+}
+$('sound').onclick=async()=>{
+ try{
+  if(!enabled){audio??=new AudioContext();await audio.resume();if(audio.state!=='running')throw Error()}
+  enabled=!enabled;sound();
+ }catch{enabled=false;sound();$('hint').textContent='Audio unavailable. Check the browser sound settings.'}
+};
+$('ack').onclick=()=>{
+ pending=false;sound();activity('Acknowledged on this device');
+ if(seenAlert)try{localStorage.setItem('homeentry.ack',seenAlert)}catch{}
+ if(seenAlarm)try{localStorage.setItem('homeentry.alarmAck',seenAlarm)}catch{}
+ paint(previous);
+};
+function acknowledged(key,id){
+ try{return localStorage.getItem(key)===id}catch{return false}
+}
+function paint(s){
+ const source=s?.online?'Adafruit connected':s?.synced&&s.now-s.synced<45?'HTTPS updates':'Disconnected';
+ const recent=!!s&&(s.online||!!s.synced&&s.now-s.synced<45);
+ const fresh=recent&&s.motion&&s.now-s.motion.at<120;
+ const active=(s||previous)?.alarm?.value===1;
+ const danger=pending||active;
+ document.body.classList.toggle('danger',danger);
+ document.body.classList.toggle('waiting',!fresh);
+ $('link').textContent=source;$('link').classList.toggle('offline',!s?.online);
+ $('title').textContent=pending?'Intrusion alert':active?'Alarm reported':!recent?'Connection lost':!s.motion?'Waiting for hub':!fresh?'Hub update overdue':s.door?.value===1?'Door open':'Monitoring';
+ $('detail').textContent=!recent?'Reconnecting. Current status unknown.':!fresh?'Listening for alerts. No recent hub heartbeat.':active?'The hub reported an active alarm.':'Receiving hub activity through Adafruit IO';
+ const data=s||previous;
+ $('alarm').textContent=data?.alarm?(active||data.alarm.value===1?'Active':'Silent')+(fresh?'':' · last known'):'Unknown';
+ $('door').textContent=data?.door&&data.door.value!==-1?(data.door.value?'Open':'Closed')+(fresh?'':' · last known'):'Unknown';
+ $('last').textContent=data?.motion?fmt(data.motion.at):'No heartbeat';
+ $('event').textContent=data?.alert?fmt(data.alert.at):s?.synced?'None reported':'Unknown';
+ $('ack').hidden=!pending;$('alert').hidden=!danger;
+ const text=pending?'An intrusion was reported. Check the door and alarm status.':'Alarm still reported active. Reset it locally at the hub.';
+ if(danger&&$('alert').textContent!==text)$('alert').textContent=text;
+ document.title=(danger?'Alert · ':'')+'HomeEntry · Live';
+}
+function apply(s){
+ const first=!previous;
+ if(first||s.online!==previous.online)activity(s.online?'Connected to Adafruit IO':'Waiting for MQTT connection');
+ if(s.door&&s.door.value!==previous?.door?.value)activity(['Door link lost','Door closed','Door opened'][s.door.value+1]);
+ if(s.test&&s.test.id!==previous?.test?.id&&s.now-s.test.at<120)activity('Cloud test received - simulated activity');
+ if(s.motion&&s.motion.id!==previous?.motion?.id)activity(s.motion.value);
+ let trigger=false;
+ if(s.alert&&seenAlert!==s.alert.id){
+  seenAlert=s.alert.id;
+  if(!acknowledged('homeentry.ack',seenAlert)&&(s.now-s.alert.at<120||previous?.synced&&s.alert.at>=previous.synced-1)){
+   trigger=true;activity('New intrusion alert');
+  }
+ }
+ if(s.alarm&&seenAlarm!==s.alarm.id){
+  seenAlarm=s.alarm.id;
+  if(s.alarm.value===1&&previous?.alarm?.value!==1&&!acknowledged('homeentry.alarmAck',seenAlarm)){
+   trigger=true;activity('Physical alarm reported active');
+  }else if(s.alarm.value===0&&previous?.alarm?.value===1)activity('Physical alarm reset');
+ }
+ if(trigger&&!pending){pending=true;sound()}
+ previous=s;paint(s);
+}
+async function poll(){
+ if(loading)return;
+ loading=true;
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);
+ try{
+  const r=await fetch('/cloud',{headers:{'X-HomeEntry':'monitor'},cache:'no-store',signal:ctl.signal});
+  if(!r.ok)throw Error();
+  apply(await r.json());
+ }catch{paint(null)}
+ finally{clearTimeout(timer);loading=false}
+}
+poll();setInterval(poll,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+</script></body></html>

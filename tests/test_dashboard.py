@@ -1,0 +1,35 @@
+import unittest
+from dashboard import Monitor
+
+
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        self.m = Monitor()
+
+    def event(self, name, value, event="01", second=1):
+        self.m.update(name, dict(id=event, value=value,
+                                 created_at=f"2026-01-01T00:00:{second:02}Z"))
+
+    def test_independent_events(self):
+        self.event("alert", 1)
+        self.event("door", "1")
+        self.event("alarm", 0)
+        self.event("alert", "1", "02", 2)
+        self.event("alert", "0", "03", 3)
+        self.assertEqual(self.m.snapshot()["alert"]["id"], "02")
+        self.assertEqual(self.m.snapshot()["door"]["value"], 1)
+        self.assertEqual(self.m.snapshot()["alarm"]["value"], 0)
+
+    def test_history_cannot_revert_newer_data(self):
+        self.event("door", "-1", "03", 3)
+        self.event("door", "0", "02", 2)
+        self.event("alarm", "incorrect")
+        self.assertEqual(self.m.snapshot()["door"]["value"], -1)
+        self.assertNotIn("alarm", self.m.snapshot())
+
+    def test_no_fake_heartbeat(self):
+        self.event("motion", "TEST simulated motion=1 vibration=0 sound=0 abc")
+        self.assertIn("test", self.m.snapshot())
+        self.assertNotIn("motion", self.m.snapshot())
+        self.event("motion", "motion=2 vibration=0 sound=1 uptime=130s")
+        self.assertIn("motion", self.m.snapshot())
