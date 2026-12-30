@@ -10,8 +10,8 @@ section{padding:34px}.hero{background:radial-gradient(ellipse at 50% 28%,#17535b
 h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-1px}h2{font-size:23px;letter-spacing:-.6px}.hero p{color:#d3e2e6;font-size:15px;margin:6px 0 24px}.hero .row{border-top:1px solid #ffffff28;width:100%;padding-top:17px;font-size:15px}.hero strong{color:var(--tone)}.controls{display:flex;flex-direction:column;justify-content:center}small,.sub{color:#57707b;font-size:14px}.sub{margin:6px 0 22px}#alert{background:#fff0ee;color:#a42835;padding:13px;border-radius:12px;margin-bottom:16px;font-size:14px;border:1px solid #ffd5d4}
 label{display:block;font-size:14px;font-weight:650;margin-bottom:8px}.pin{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;position:relative}.pin span{height:58px;border-radius:10px;border:1px solid #cbd8df;background:#f7f9fb;display:grid;place-items:center;font-size:25px;color:#345565}.pin input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:20px;cursor:text}.pin:focus-within{outline:3px solid #00816e;outline-offset:3px;border-radius:10px}
 button{font:inherit;font-weight:650;cursor:pointer;border:0;border-radius:12px;padding:13px 16px;background:#e3eeef;color:#175662}button:hover{filter:brightness(.95)}button:disabled{cursor:default;opacity:.55}#submit{width:100%;background:#01786d;color:white;min-height:52px}.danger #submit{background:#be3347}.tools{margin:10px 0 20px}.tools button{font-size:14px;padding:4px;background:none;color:#066f68}#message{min-height:24px;font-size:14px;margin-top:10px;color:#395863}#message.error{color:#ae2639}
-#demo{background:white;border-radius:18px;padding:18px 22px;margin-top:18px;flex-wrap:wrap}#demo[hidden]{display:none}#demo button{font-size:14px}#trigger{color:#aa2b3c;background:#ffecea}#demo strong{display:block}#demo .row{flex-wrap:wrap}footer{margin:24px 4px}h3{font-size:16px;margin:0 0 8px}ol{margin:0;padding:0;list-style:none}li{display:flex;justify-content:space-between;border-top:1px solid #cddde2;padding:10px 0;font-size:14px}time{color:#59717d}
-@media(max-width:740px){main{margin:16px auto;max-width:490px}header{margin-bottom:14px}.grid{display:block}section{padding:21px}.orbit{width:70px;height:70px;margin:10px auto 15px;outline-offset:7px;box-shadow:0 0 0 14px #ffffff06}h1{font-size:25px}.hero p{margin:3px 0 13px}.hero .row{padding-top:10px}.sub{margin-bottom:12px}.pin span{height:48px}.tools{margin:8px 0 12px}#demo{padding:16px}.brand{font-size:20px}.led{font-size:12px}}
+footer{margin:24px 4px}h3{font-size:16px;margin:0 0 8px}ol{margin:0;padding:0;list-style:none}li{display:flex;justify-content:space-between;border-top:1px solid #cddde2;padding:10px 0;font-size:14px}time{color:#59717d}
+@media(max-width:740px){main{margin:16px auto;max-width:490px}header{margin-bottom:14px}.grid{display:block}section{padding:21px}.orbit{width:70px;height:70px;margin:10px auto 15px;outline-offset:7px;box-shadow:0 0 0 14px #ffffff06}h1{font-size:25px}.hero p{margin:3px 0 13px}.hero .row{padding-top:10px}.sub{margin-bottom:12px}.pin span{height:48px}.tools{margin:8px 0 12px}.brand{font-size:20px}.led{font-size:12px}}
 </style></head><body>
 <main>
 <header><div class="brand"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11H3zM9 21v-8h6v8"/></svg>HomeEntry</div><div class="led" id="link">Connecting</div></header>
@@ -33,16 +33,12 @@ button{font:inherit;font-weight:650;cursor:pointer;border:0;border-radius:12px;p
 <p role="status" id="message"></p>
 </form>
 </section></div>
-<section id="demo" class="row" hidden><div><strong>Demo controls</strong><small>Test password · 123456</small></div><div class="row"><button id="toggle">Open door</button><button id="trigger">Test alarm</button></div></section>
 <footer><h3>Recent activity</h3><ol id="log"></ol><small>Activity is kept only while this page is open.</small></footer>
 </main>
 <script>
-const $=id=>document.getElementById(id),live=location.hostname==='192.168.4.1';
+const $=id=>document.getElementById(id);
 const pin=$('pin'),slots=Array.from({length:6},()=> $('boxes').appendChild(document.createElement('span')));
 let state=null,busy=false,shown=false,alarmMode=false,clearTimer;
-const mock={door:0,alarm:0,lock:0,grant:0};
-let failures=0,until=0,blocked=0;
-$('demo').hidden=live;
 function activity(text){
  const li=document.createElement('li'),time=document.createElement('time');
  time.textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -64,10 +60,10 @@ function render(s){
  if(s&&old&&s.door!==old.door)activity(s.door===1?'Door opened':s.door===0?'Door closed':'Door link lost');
  if(s&&(!old||old.alarm!==s.alarm)){
    if(alarmMode!==!!s.alarm){clearPin();feedback('')}
-   alarmMode=!!s.alarm;activity(s.alarm?'Intrusion alarm active':old?'Alarm turned off':live?'Hub connected':'Demo started');
+   alarmMode=!!s.alarm;activity(s.alarm?'Intrusion alarm active':old?'Alarm turned off':'Hub connected');
  }
  document.body.classList.toggle('danger',alarmMode);
- $('link').textContent=!live?'Demo mode':s?'Hub connected':'Hub offline';
+ $('link').textContent=s?'Hub connected':'Hub offline';
  $('link').classList.toggle('offline',!s);
  $('title').textContent=!s?'Status unavailable':s.alarm?'Alarm active':s.door<0?'Door link lost':s.grant?'Entry allowed · '+s.grant+'s':s.door?'Door open':'System armed';
  $('detail').textContent=!s?'Reconnecting to the hub…':s.alarm?'Unauthorized opening detected':s.door<0?'Waiting for a door report':s.grant?'One opening remaining':s.door?'Close the door to secure it':'Monitoring the front door';
@@ -79,22 +75,8 @@ function render(s){
  $('action').textContent=alarmMode?'Reset alarm':'Authorize entry';
  $('hint').textContent=alarmMode?'Resetting keeps the next entry protected.':s&&s.door===1?'Close the door before authorizing entry.':'Allow one opening within 30 seconds.';
  $('submit').textContent=s&&s.lock?'Locked · '+s.lock+'s':label;
- $('toggle').textContent=mock.door?'Close door':'Open door';
  draw();
 }
-function simulate(command,code){
- const now=Date.now();let result='';
- if(now>=blocked&&blocked){blocked=0;failures=0}
- if(command){
-   if(blocked)result='locked';
-   else if(code!=='123456'){result='denied';if(++failures>=3){blocked=now+60000;result='locked'}}
-   else {failures=0;if(command==='R'){mock.alarm=0;result='reset'}else{until=now+30000;result='granted'}}
- }
- mock.lock=Math.max(0,Math.ceil((blocked-now)/1000));mock.grant=Math.max(0,Math.ceil((until-now)/1000));
- return {...mock,result};
-}
-$('toggle').onclick=()=>{mock.door=1-mock.door;if(mock.door){if(Date.now()>=until)mock.alarm=1;until=0}render(simulate())};
-$('trigger').onclick=()=>{mock.alarm=1;until=0;render(simulate())};
 let polling=false;
 async function refresh(command='',code=''){
  if(polling&&!command)return;
@@ -102,7 +84,7 @@ async function refresh(command='',code=''){
  const epoch=generation;
  try{
    let s;
-   if(live){
+   if(!['http:', 'https:'].includes(location.protocol))throw Error('Open the panel from the hub');
      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),3500);
      try{
        const options=command?{method:'POST',headers:{'X-Panel':'1','Content-Type':'text/plain'},body:command+code}:{};
@@ -110,7 +92,8 @@ async function refresh(command='',code=''){
        if(!response.ok)throw Error();
        s=await response.json();
      }finally{clearTimeout(timer)}
-   }else s=simulate(command,code);
+   if(!s||![0,1].includes(s.alarm)||![-1,0,1].includes(s.door)||
+      ![s.grant,s.lock].every(v=>Number.isInteger(v)&&v>=0))throw Error('Invalid hub state');
    if(epoch!==generation)return;
    render(s);
    if(command){

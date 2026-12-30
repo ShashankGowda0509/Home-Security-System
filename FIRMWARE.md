@@ -7,11 +7,8 @@ an active-high control signal on GPIO12. Observe the hub's serial output first.
 
 ## Phone security panel
 
-Open [the demo](web/index.html) directly in a browser before connecting any boards.
-Choose **Test alarm**, enter **123456** and choose **Turn off alarm**.
-Try opening the simulated door without authorization. Close it before resetting.
-The test password works only in demo mode. Run `node tests/panel.cjs` for
-automated checks of the page logic with simulated inputs.
+The panel needs the hub's status and action endpoints. Opening the file
+directly leaves controls disabled. Run `node tests/panel.cjs` for offline checks.
 
 After provisioning, connect one phone to **HomeEntry-Hub** using the generated
 `panelPassword` from `include/secrets.h`. Stay connected even without internet.

@@ -59,11 +59,9 @@ class Monitor:
             if value != "1":
                 return
             value = str(row["id"])
-        elif name == "motion" and value.startswith("TEST simulated "):
-            name, value = "test", "Simulated activity"
         elif name == "motion":
             if not re.fullmatch(r"motion=\d+ vibration=\d+ sound=\d+ uptime=\d+s", value):
-                return  # simulated cloud checks must not make an idle hub look online
+                return
         elif value in ("0", "1") or (name == "door" and value == "-1"):
             value = int(value)
         else:
@@ -196,12 +194,9 @@ class Panel(BaseHTTPRequestHandler):
                 content = self.server.monitor.photo(route[7:])
                 if content is None:
                     return self.send_error(404)
-        elif route in ("/", "/index.html", "/demo"):
-            page = (WEB / "index.html").read_text(encoding="utf-8")
-            if route == "/demo":
-                page = page.replace("<main>", '<main><a href="/">← Back to live monitoring</a>')
-            else:
-                page = page.split("<main>")[0] + (WEB / "monitor.html").read_text(encoding="utf-8")
+        elif route in ("/", "/index.html"):
+            head = (WEB / "index.html").read_text(encoding="utf-8").split("<main>", 1)[0]
+            page = head + (WEB / "monitor.html").read_text(encoding="utf-8")
             content = page.encode()
         else:
             return self.send_error(404)
