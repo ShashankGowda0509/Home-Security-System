@@ -6,12 +6,13 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include "esp_camera.h"
+#include "img_converters.h"   // frame2jpg()
 #include "mbedtls/base64.h"
 #include "secrets.h"
 #include "protocol.h"
 
 // ---------- pins ----------
-const int PIN_PIR = 13, PIN_SOUND = 14, PIN_BUZZER = 12, PIN_BUTTON = 15, PIN_FLASH = 4;
+const int PIN_PIR = 14, PIN_SOUND = 13, PIN_BUZZER = 15, PIN_BUTTON = 12, PIN_FLASH = 4;
 
 // ---------- timing (ms) ----------
 const uint32_t SESSION_MS        = 5UL * 60 * 1000;
@@ -23,6 +24,7 @@ const uint32_t EXIT_DELAY_MS     = 60000;  // time to leave after selecting Away
 const uint32_t PIR_WARMUP_MS     = 60000;
 const uint32_t PERSON_ALERT_GAP  = 60000;
 const uint32_t NODE_SILENT_MS    = 25UL * 60 * 1000;
+const uint32_t TRIGGER_PHOTO_GAP = 15000;  // least time between motion/noise photos
 
 // ---------- options ----------
 const bool HOME_UPLOADS = false;  // true = also send photos to Groq in Home mode (uses up daily quota)
@@ -42,6 +44,7 @@ uint32_t sessionStart, shotAt, alarmStart, authStart, exitStart, lastPersonAlert
 uint32_t lastSeen[3] = {0}, lastSeq[3] = {0};
 bool silentReported[3] = {false};
 volatile bool soundFlag = false;
+volatile bool photoWanted = false;   // motion or noise: send a photo now
 
 void IRAM_ATTR onSound() { soundFlag = true; }
 
@@ -103,12 +106,14 @@ void handlePacket(const Packet &p) {
   lastSeen[n] = millis();
   silentReported[n] = false;
   bool fromDoor = (n == NODE_DOOR);
+  Serial.printf("From node %u: message type %u\n", n, p.type);
 
   switch (p.type) {
     case MSG_AUTH_OK:
       if (fromDoor) break;
-      stopAll();
-      authOn = true;
+      if (away) setMode(false);   // correct passcode disarms
+      else stopAll();
+      authOn = true;              // set AFTER setMode(), which clears it
       authStart = millis();
       Serial.println("Passcode OK");
       break;
@@ -117,13 +122,12 @@ void handlePacket(const Packet &p) {
       notify("3 wrong passcodes at the door");
       if (away) startSession("lockout");
       break;
-    case MSG_MODE_HOME: if (!fromDoor) setMode(false); break;
-    case MSG_MODE_AWAY: if (!fromDoor) setMode(true);  break;
+    case MSG_MODE_HOME: if (!fromDoor && away) setMode(false); break;
+    case MSG_MODE_AWAY: if (!fromDoor && !away) setMode(true); break;  // never restart the exit delay
     case MSG_DOOR_OPEN:
       if (!fromDoor) break;
       if (authOn) {
         authOn = false;
-        if (away) { setMode(false); exitOn = false; }  // authorised entry disarms
         notify("Authorised entry");
       } else if (exitOn) {
         Serial.println("Door open during exit delay");
@@ -160,7 +164,14 @@ bool initCamera() {
   c.fb_count = 2;
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
-  return esp_camera_init(&c) == ESP_OK;
+  if (esp_camera_init(&c) != ESP_OK) {
+    // sensor without hardware JPEG: capture RGB565 and convert in software
+    c.pixel_format = PIXFORMAT_RGB565;
+    if (esp_camera_init(&c) != ESP_OK) return false;
+  }
+  Serial.printf("Camera sensor PID 0x%04X, %s\n", esp_camera_sensor_get()->id.PID,
+                c.pixel_format == PIXFORMAT_JPEG ? "hardware JPEG" : "software JPEG");
+  return true;
 }
 
 // ---------- cloud (runs in its own task) ----------
@@ -189,6 +200,42 @@ bool aioPost(const char *feed, uint8_t *body, size_t len) {
   if (code != 200) Serial.printf("Adafruit %s: HTTP %d\n", feed, code);
   http.end();
   return code == 200;
+}
+
+// takes a fresh picture; img points at JPEG data until releasePhoto()
+bool takePhoto(camera_fb_t *&fb, camera_fb_t &img, uint8_t *&jpg) {
+  jpg = NULL;
+  fb = esp_camera_fb_get();                 // discard the stale frame
+  if (fb) esp_camera_fb_return(fb);
+  fb = esp_camera_fb_get();
+  if (!fb) { Serial.println("Capture failed"); return false; }
+  img = *fb;
+  if (fb->format != PIXFORMAT_JPEG) {
+    size_t jpgLen = 0;
+    if (!frame2jpg(fb, 80, &jpg, &jpgLen)) {
+      Serial.println("JPEG conversion failed");
+      esp_camera_fb_return(fb);
+      return false;
+    }
+    img.buf = jpg;
+    img.len = jpgLen;
+  }
+  return true;
+}
+
+void releasePhoto(camera_fb_t *fb, uint8_t *jpg) {
+  free(jpg);
+  esp_camera_fb_return(fb);
+}
+
+bool sendPhoto(const camera_fb_t *img) {
+  size_t len;
+  char *body = wrapImage(img, "{\"value\":\"", "\"}", len);
+  if (!body) return false;
+  bool ok = aioPost("intruder-photo", (uint8_t *)body, len);
+  if (ok) Serial.printf("Photo sent to Adafruit (%u bytes)\n", (unsigned)len);
+  free(body);
+  return ok;
 }
 
 uint32_t groqPausedUntil = 0;
@@ -259,26 +306,30 @@ void cloudTask(void *) {
       if (aioPost("intruder-alert", (uint8_t *)body.c_str(), body.length())) xQueueReceive(alertQ, &a, 0);
       else vTaskDelay(pdMS_TO_TICKS(5000));
     }
-    if (xQueueReceive(shotQ, &s, pdMS_TO_TICKS(200)) == pdTRUE) {
-      camera_fb_t *fb = esp_camera_fb_get();   // discard the stale frame
-      if (fb) esp_camera_fb_return(fb);
-      fb = esp_camera_fb_get();
-      if (!fb) { Serial.println("Capture failed"); continue; }
-      if (s.away || HOME_UPLOADS) {
-        Result r = { askGroq(fb) == 1, s.away };
-        if (r.person) {
-          xQueueSend(resultQ, &r, 0);
-          if (s.away && SEND_PHOTO && millis() - lastPhoto > PERSON_ALERT_GAP) {
-            size_t len;
-            char *body = wrapImage(fb, "{\"value\":\"", "\"}", len);
-            if (body) {
-              if (aioPost("intruder-photo", (uint8_t *)body, len)) lastPhoto = millis();
-              free(body);
-            }
-          }
-        }
+    camera_fb_t *fb;
+    camera_fb_t img;
+    uint8_t *jpg;
+
+    // motion / loud noise: upload straight away, no AI check needed
+    if (photoWanted) {
+      photoWanted = false;
+      if (takePhoto(fb, img, jpg)) {
+        if (sendPhoto(&img)) lastPhoto = millis();
+        releasePhoto(fb, jpg);
       }
-      esp_camera_fb_return(fb);
+    }
+
+    // session shots: ask the AI whether a person is there
+    if (xQueueReceive(shotQ, &s, pdMS_TO_TICKS(200)) == pdTRUE) {
+      if (!(s.away || HOME_UPLOADS)) continue;
+      if (!takePhoto(fb, img, jpg)) continue;
+      Result r = { askGroq(&img) == 1, s.away };
+      if (r.person) {
+        xQueueSend(resultQ, &r, 0);
+        if (s.away && SEND_PHOTO && millis() - lastPhoto > PERSON_ALERT_GAP && sendPhoto(&img))
+          lastPhoto = millis();
+      }
+      releasePhoto(fb, jpg);
     }
   }
 }
@@ -295,6 +346,8 @@ void addPeer(const uint8_t *mac) {
 
 void setup() {
   Serial.begin(115200);
+  if (NODE1_MAC[0] == 0xAA || NODE2_MAC[0] == 0xAA)
+    Serial.println("!!! secrets.h still has placeholder node MACs: node messages will be ignored !!!");
   pinMode(PIN_BUZZER, OUTPUT); digitalWrite(PIN_BUZZER, LOW);
   pinMode(PIN_FLASH, OUTPUT);  digitalWrite(PIN_FLASH, LOW);
   pinMode(PIN_PIR, INPUT_PULLDOWN);
@@ -312,6 +365,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(500);
   WiFi.setSleep(false);   // modem sleep would drop ESP-NOW packets
+  if (WiFi.status() != WL_CONNECTED) Serial.println("!!! Wi-Fi not connected: check name/password (2.4 GHz) !!!");
   Serial.printf("Hub MAC %s, Wi-Fi channel %d\n", WiFi.macAddress().c_str(), WiFi.channel());
 
   if (esp_now_init() != ESP_OK) ESP.restart();
@@ -358,6 +412,17 @@ void loop() {
   bool ready = now > PIR_WARMUP_MS && !authOn && !exitOn;
   if (ready && pir && !lastPir) startSession("motion");
   if (ready && sound && !alarmOn && now - buzzerOffAt > 1500) startSession("loud noise");
+
+  // instant photo on any motion or loud noise, in both modes
+  static uint32_t triggerPhotoAt = 0;
+  bool moved = pir && !lastPir;
+  bool loud = sound && !alarmOn && now - buzzerOffAt > 1500;   // ignore our own buzzer
+  if (SEND_PHOTO && now > PIR_WARMUP_MS && (moved || loud) &&
+      (triggerPhotoAt == 0 || now - triggerPhotoAt >= TRIGGER_PHOTO_GAP)) {
+    triggerPhotoAt = now;
+    photoWanted = true;
+    Serial.println(moved ? "Motion: taking photo" : "Loud noise: taking photo");
+  }
   lastPir = pir;
 
   // photo session
