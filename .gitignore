@@ -9,3 +9,5 @@ adafruit.local.json
 .homeentry-*.cursor
 .homeentry-*.tmp
 **/secrets.h
+**/protocol.h
+MasterNode/protocol.h
