@@ -92,8 +92,7 @@ HTTPS history refreshes on reconnect and periodically as a fallback.
 - The monitor uses the latest intrusion record. On opening, older events
   are shown as history. Keep the server and browser awake. Browser throttling,
   network outages and audio restrictions can delay or prevent warnings.
-- Test without sending an intrusion using the labeled activity test below.
-  Demo clicks never publish. Run `node tests/monitor.cjs` and
+- Run `node tests/monitor.cjs`, `node tests/panel.cjs` and
   `python -m unittest discover -s tests` for local checks.
 
 ## Email alerts
@@ -146,15 +145,11 @@ Run offline tests with `python -m unittest discover -s tests -p test_notify.py`.
 ## Check cloud access without a board
 
 Install the desktop test dependency with `python -m pip install paho-mqtt==2.1.0`.
-Run `python tests/cloud_check.py` for a read-only check of the four private feeds.
+Run `python tests/cloud_check.py` for a read-only check of the six private feeds.
 The tool reads the local credentials if present. Otherwise it prompts for the
 username and key. It never reads credentials from the firmware binary.
 
-To test the same MQTT port as the hub, run `python tests/cloud_check.py --publish-test`.
-This writes one labeled simulated record to **security-motion** and verifies
-it over HTTPS. The record remains in the activity stream. No alarm event is sent.
-If port 8883 is blocked, `--websockets` tests the desktop client over port 443
-instead. The ESP32 still needs port 8883.
+The check also verifies a read-only MQTT subscription over TLS.
 
 ## Verification and limits
 

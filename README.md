@@ -49,13 +49,11 @@ python dashboard.py
 
 Open [HomeEntry Live](http://127.0.0.1:8766/) and click **Enable sound**.
 The server binds only to this computer. Keep it running and leave the tab open.
-**Demo** opens a separate simulation. Opening the HTML file directly always runs
-the demo. Physical reset and entry authorization remain on the local hub.
+Physical reset and entry authorization remain on the local hub.
 
 ## Phone panel
 
-Open the [interactive demo](web/index.html), select **Test alarm**, enter the
-demo password **123456** and press **Turn off alarm**. The provisioned hub
+The provisioned PlatformIO hub
 serves the live page over its own local Wi-Fi network. See the
 [phone setup guide](FIRMWARE.md#phone-security-panel) before using it.
 

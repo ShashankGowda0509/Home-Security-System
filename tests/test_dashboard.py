@@ -55,12 +55,15 @@ class MonitorTests(unittest.TestCase):
 
     def test_camera_update_wakes_waiting_browser(self):
         import threading
+        import time
         since = str(self.m.snapshot()["revision"])
         data = base64.b64encode(b"\xff\xd8\xffcamera\xff\xd9").decode()
         timer = threading.Timer(.05, self.event, args=("photo", data))
+        start = time.monotonic()
         timer.start()
         state = self.m.snapshot(since)
         timer.join()
+        self.assertLess(time.monotonic() - start, 1.0)
         self.assertEqual(state["photo"]["id"], "01")
         self.assertNotEqual(str(state["revision"]), since)
 
@@ -86,7 +89,7 @@ class MonitorTests(unittest.TestCase):
 
     def test_no_fake_heartbeat(self):
         self.event("motion", "TEST simulated motion=1 vibration=0 sound=0 abc")
-        self.assertIn("test", self.m.snapshot())
+        self.assertNotIn("test", self.m.snapshot())
         self.assertNotIn("motion", self.m.snapshot())
         self.event("motion", "motion=2 vibration=0 sound=1 uptime=130s")
         self.assertIn("motion", self.m.snapshot())
