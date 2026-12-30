@@ -8,3 +8,4 @@ include/adafruit_secrets.h
 adafruit.local.json
 .homeentry-*.cursor
 .homeentry-*.tmp
+**/secrets.h
