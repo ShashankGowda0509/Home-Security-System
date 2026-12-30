@@ -72,10 +72,16 @@ class MonitorTests(unittest.TestCase):
         self.event("photo", "not a JPEG", "03", 3)
         self.event("photo", "data:image/jpeg;base64," + encoded, "01", 1)
         self.assertEqual(self.m.photo("02"), data)
-        self.assertIsNone(self.m.photo("01"))
+        self.assertEqual(self.m.photo("01"), data)
+        self.assertIsNone(self.m.photo("02b"))
         self.assertNotIn(encoded, str(self.m.snapshot()))
         self.event("photo", encoded, "04", 4)
-        self.assertIsNone(self.m.photo("02"))
+        self.assertEqual(self.m.photo("02"), data)
+        self.event("photo", encoded, "03", 3)
+        self.event("photo", encoded, "00", 0)
+        self.assertEqual([p["id"] for p in self.m.snapshot()["photos"]], ["04", "03", "02"])
+        self.assertEqual(self.m.snapshot()["photo"]["id"], "04")
+        self.assertIsNone(self.m.photo("01"))
         self.assertNotIn("alarm", self.m.snapshot())
 
     def test_no_fake_heartbeat(self):

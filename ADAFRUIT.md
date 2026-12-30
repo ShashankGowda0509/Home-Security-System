@@ -60,8 +60,11 @@ up to eight seconds. New records wake it immediately, including JPEGs.
 HTTPS history refreshes on reconnect and periodically as a fallback.
 
 - The laptop subscribes to the partner camera's private `intruder-photo`
-  feed. Send a Base64 JPEG up to 1 MiB encoded. The latest valid frame is
-  held in memory and shown with its own feed timestamp. Warnings and photos
+  feed. Send a Base64 JPEG up to 1 MiB encoded. The dashboard keeps the
+  three newest frames in server memory, newest first. Click a thumbnail
+  to inspect it. A new capture automatically takes the main preview.
+  Refreshing the page preserves the stack. Restarting the server restores
+  only the frames Adafruit still has. Warnings and photos
   arrive independently. The display flags a photo older than the current
   camera warning. **Hide photo** hides it on screen without deleting it
   from Adafruit. Anyone with access to the local monitor can view the

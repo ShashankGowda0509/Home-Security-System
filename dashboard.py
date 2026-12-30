@@ -27,7 +27,7 @@ class Monitor:
         self.lock = threading.Condition()
         self.revision = 0
         self.records = {}
-        self.jpeg = None
+        self.frames = []
         self.connected = threading.Event()
         self.sync = threading.Event()
         self.synced = 0
@@ -49,7 +49,8 @@ class Monitor:
                 return
             if not jpeg.startswith(b"\xff\xd8\xff") or not jpeg.endswith(b"\xff\xd9"):
                 return
-            value = "JPEG"
+            self.add_frame(str(row["id"]), stamp, jpeg)
+            return
         elif name == "warning":
             if not re.match(r"^(WARNING|ALERT|INTRUDER|INTRUSION)\b", value, re.I) and value != "1":
                 return
@@ -79,33 +80,42 @@ class Monitor:
                 previous = self.records.get(field)
                 if previous and (stamp, str(row["id"])) <= (previous["at"], previous["id"]):
                     continue
-                if field == "photo":
-                    # A feed without history can issue a new ID for the same frame.
-                    if previous and stamp == previous["at"] and jpeg == self.jpeg:
-                        continue
-                    self.jpeg = jpeg
                 self.records[field] = {"value": data, "at": stamp, "id": str(row["id"])}
                 self.revision += 1
                 self.lock.notify_all()
 
+    def add_frame(self, record_id, stamp, jpeg):
+        with self.lock:
+            # History may return the same capture with a different ID.
+            for meta, data in self.frames:
+                if meta["id"] == record_id or (meta["at"] == stamp and data == jpeg):
+                    return
+            meta = {"value": "JPEG", "at": stamp, "id": record_id}
+            self.frames.append((meta, jpeg))
+            self.frames.sort(key=lambda item: (item[0]["at"], item[0]["id"]), reverse=True)
+            if len(self.frames) > 3 and self.frames.pop()[0] is meta:
+                return
+            self.records["photo"] = self.frames[0][0]
+            self.revision += 1
+            self.lock.notify_all()
+
     def photo(self, record_id):
         with self.lock:
-            if self.records.get("photo", {}).get("id") == record_id:
-                return self.jpeg
-            return None
+            return next((data for meta, data in self.frames if meta["id"] == record_id), None)
 
     def snapshot(self, since=None):
         with self.lock:
             if since == str(self.revision):
                 self.lock.wait(timeout=8)
             return dict(self.records, online=self.connected.is_set(),
+                        photos=[meta for meta, _ in self.frames],
                         synced=self.synced, now=time.time(), revision=self.revision)
 
     def history(self, user, key):
         conn = http.client.HTTPSConnection("io.adafruit.com", timeout=8)
         try:
             for name, feed in FEEDS.items():
-                limit = 20 if name in ("warning", "alert") else 1
+                limit = {"warning": 20, "alert": 20, "photo": 3}.get(name, 1)
                 conn.request("GET", f"/api/v2/{user}/feeds/{feed}/data?limit={limit}",
                              headers={"X-AIO-Key": key})
                 response = conn.getresponse()

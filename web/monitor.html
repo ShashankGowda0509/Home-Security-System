@@ -12,6 +12,10 @@ footer li{gap:12px}footer time{white-space:nowrap}
 #camera{width:100%;margin:0 0 18px}#frame{display:block;width:100%;max-height:315px;object-fit:contain;background:#081e28;border-radius:14px}
 #camera figcaption{margin-top:9px;font-size:13px;color:#e5f4f7}#cameraNote{display:block;color:#ffda92}
 #cameraButton{padding:6px 12px;font-size:13px;margin:0 0 12px;background:#ffffff1a;color:white}
+#thumbnails{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+#thumbnails button{padding:4px 4px 6px;background:#06192366;color:white;font-size:12px;border:2px solid transparent}
+#thumbnails button[aria-pressed=true]{border-color:var(--tone);color:var(--tone)}
+#thumbnails img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:7px;margin-bottom:5px}
 @media(max-width:740px){#frame{max-height:230px}}
 </style>
 <header>
@@ -23,7 +27,8 @@ footer li{gap:12px}footer time{white-space:nowrap}
 <section class="hero">
 <figure id="camera" hidden>
 <img id="frame" alt="Latest ESP32 camera photo">
-<figcaption>Latest photo · <time id="photoTime"></time><span id="cameraNote"></span></figcaption>
+<figcaption><span id="photoLabel">Latest photo</span> · <time id="photoTime"></time><span id="cameraNote"></span></figcaption>
+<div id="thumbnails" role="group" aria-label="Recent camera photos"></div>
 </figure>
 <button id="cameraButton" hidden>Hide photo</button>
 <div class="orbit" id="orbit"><svg viewBox="0 0 32 32"><path d="M16 2 28 7v8c0 7-5 12-12 15C9 27 4 22 4 15V7z"/><path class="ok" d="m10 16 4 4 8-9"/><path class="warn" d="M16 10v7m0 5v.1"/><path class="pending" d="M10 15h1m4.5 0h1m4.5 0h1"/></svg></div>
@@ -107,22 +112,46 @@ function paint(s){
  if(danger&&$('alert').textContent!==text)$('alert').textContent=text;
  document.title=(danger?'Alert · ':'')+'HomeEntry · Live';
 }
-let photoId,photoURL,fetching,hidePhoto=false;
+let photos=[],selectedId,hidePhoto=false;
+const images=new Map();
 function showCamera(){
- const visible=!!photoURL&&!hidePhoto;
+ const index=photos.findIndex(p=>p.id===selectedId);
+ const photo=photos[index];
+ const visible=!!photo&&!hidePhoto;
  $('camera').hidden=!visible;
  $('orbit').hidden=visible;
- $('cameraButton').hidden=!photoURL;
- $('cameraButton').textContent=visible?'Hide photo':'Show photo';
+ $('cameraButton').hidden=!photo;
+ $('cameraButton').textContent=visible?'Hide photos':'Show photos';
+ if(!photo)return;
+ const url=images.get(photo.id)?.url;
+ $('frame').hidden=!url;
+ if(url){
+  $('frame').src=url;
+  $('frame').alt=index===0?'Latest ESP32 camera photo':'Earlier ESP32 camera photo';
+ }else $('frame').removeAttribute('src');
+ $('photoLabel').textContent=index===0?'Latest photo':'Earlier photo';
+ $('photoTime').textContent=fmt(photo.at);
+ const warning=previous?.warning;
+ const older=warning&&/camera/i.test(warning.value)&&photo.at<warning.at;
+ $('cameraNote').textContent=!url?'Loading photo…':older?'This photo predates the latest camera warning.':'';
+ const strip=$('thumbnails');
+ strip.replaceChildren();
+ photos.forEach((p,i)=>{
+  const button=document.createElement('button'),image=document.createElement('img');
+  const label=i===0?'Latest':new Date(p.at*1000).toLocaleTimeString();
+  button.setAttribute('aria-pressed',String(i===index));
+  button.setAttribute('aria-label',(i===0?'Latest photo, ':'Photo, ')+fmt(p.at));
+  const src=images.get(p.id)?.url;
+  if(src){image.src=src;image.alt='';button.append(image)}
+  button.append(label);
+  button.onclick=()=>{selectedId=p.id;showCamera();strip.children[i].focus()};
+  strip.append(button);
+ });
 }
 $('cameraButton').onclick=()=>{hidePhoto=!hidePhoto;showCamera()};
-async function updateCamera(s){
- const photo=s.photo;
- if(!photo)return;
- const older=s.warning&&/camera/i.test(s.warning.value)&&photo.at<s.warning.at;
- $('cameraNote').textContent=older?'This photo predates the latest camera warning.':'';
- if(photo.id===photoId||fetching===photo.id)return;
- fetching=photo.id;
+async function loadPhoto(photo){
+ const entry={};
+ images.set(photo.id,entry);
  let url;
  try{
   const res=await fetch('/photo/'+encodeURIComponent(photo.id),{
@@ -130,21 +159,33 @@ async function updateCamera(s){
   if(!res.ok)throw Error();
   url=URL.createObjectURL(await res.blob());
   const next=new Image();next.src=url;await next.decode();
-  if(previous?.photo?.id!==photo.id)return;
-  $('frame').src=url;
-  if(photoURL)URL.revokeObjectURL(photoURL);
-  photoURL=url;url=null;photoId=photo.id;
-  $('photoTime').textContent=fmt(photo.at);
+  if(images.get(photo.id)!==entry)return;
+  entry.url=url;url=null;
   showCamera();
-  activity('Camera photo received · '+fmt(photo.at));
+  if(photos[0]?.id===photo.id)activity('Camera photo received · '+fmt(photo.at));
  }catch{
-  if(previous?.photo?.id!==photo.id)return;
-  setTimeout(()=>updateCamera(previous),1500);
-  activity('Camera photo unavailable. Retrying…');
+  if(images.get(photo.id)!==entry)return;
+  entry.retry=setTimeout(()=>loadPhoto(photo),3000);
+  if(selectedId===photo.id)$('cameraNote').textContent='Photo unavailable. Retrying…';
  }finally{
   if(url)URL.revokeObjectURL(url);
-  if(fetching===photo.id)fetching=null;
  }
+}
+let galleryWarning;
+function updateCamera(s){
+ const next=s.photos??(s.photo?[s.photo]:[]);
+ if(next.length===photos.length&&next.every((p,i)=>p.id===photos[i].id)&&galleryWarning===s.warning?.id)return;
+ galleryWarning=s.warning?.id;
+ if(next[0]?.id!==photos[0]?.id||!next.some(p=>p.id===selectedId))selectedId=next[0]?.id;
+ photos=next;
+ for(const [id,entry] of images){
+  if(photos.some(p=>p.id===id))continue;
+  clearTimeout(entry.retry);
+  if(entry.url)URL.revokeObjectURL(entry.url);
+  images.delete(id);
+ }
+ for(const p of photos)if(!images.has(p.id))loadPhoto(p);
+ showCamera();
 }
 function resetCovers(alarm,event){
  return alarm?.value===0&&event&&(alarm.at>event.at||alarm.at===event.at&&alarm.id>=event.id);

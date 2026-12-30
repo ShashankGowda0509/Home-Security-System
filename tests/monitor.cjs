@@ -8,7 +8,7 @@ let tones=0;
 const document={getElementById:id=>el[id],body:{classList:{toggle(){}}},
     createElement:()=>({append(){}}),addEventListener(){}};
 const storage=new Map();
-const context=vm.createContext({document,AbortController,clearTimeout,setTimeout,
+const context=vm.createContext({document,AbortController,AbortSignal,clearTimeout,setTimeout,
     setInterval(){},clearInterval(){},fetch:()=>new Promise(()=>{}),
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
     AudioContext:class {
@@ -71,5 +71,40 @@ vm.runInContext(html.split('<script>')[1].split('</script>')[0],context);
  assert.equal(el.alert.hidden,true);
  context.apply({...s,alert:{id:'replayed',at:999},alarm:off});
  assert.equal(tones,6);
+ // Finish older downloads first and verify they never take the main preview.
+ const waiting=new Map(),revoked=[];
+ context.fetch=path=>new Promise(resolve=>waiting.set(path.split('/').pop(),resolve));
+ context.URL={createObjectURL:id=>'blob:'+id,revokeObjectURL:url=>revoked.push(url)};
+ context.Image=class{async decode(){}};
+ document.createElement=()=>({append(){},setAttribute(){},focus(){}});
+ el.frame.removeAttribute=()=>{delete el.frame.src};
+ el.thumbnails.replaceChildren=function(){this.children=[]};
+ el.thumbnails.append=function(button){this.children.push(button)};
+ const gallery=(...ids)=>context.apply({...s,photos:ids.map(id=>({id,at:Number(id)}))});
+ async function deliver(id){
+  waiting.get(id)({ok:true,blob:async()=>id});
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ gallery('3','2','1');
+ await deliver('1');
+ await deliver('2');
+ assert.equal(el.frame.hidden,true);
+ await deliver('3');
+ assert.equal(el.frame.src,'blob:3');
+ el.thumbnails.children[1].onclick();
+ assert.equal(el.frame.src,'blob:2');
+ gallery('3','2','1');
+ assert.equal(el.frame.src,'blob:2');
+ gallery('4','3','2');
+ await deliver('4');
+ assert.equal(el.frame.src,'blob:4');
+ assert.equal(el.thumbnails.children.length,3);
+ assert.deepEqual(revoked,['blob:1']);
+ el.cameraButton.onclick();
+ gallery('5','4','3');
+ await deliver('5');
+ assert.equal(el.camera.hidden,true);
+ el.cameraButton.onclick();
+ assert.equal(el.frame.src,'blob:5');
  console.log('Live monitor tests passed');
 })();
