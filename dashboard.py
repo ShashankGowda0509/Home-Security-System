@@ -80,6 +80,9 @@ class Monitor:
                 if previous and (stamp, str(row["id"])) <= (previous["at"], previous["id"]):
                     continue
                 if field == "photo":
+                    # A feed without history can issue a new ID for the same frame.
+                    if previous and stamp == previous["at"] and jpeg == self.jpeg:
+                        continue
                     self.jpeg = jpeg
                 self.records[field] = {"value": data, "at": stamp, "id": str(row["id"])}
                 self.revision += 1

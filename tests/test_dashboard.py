@@ -49,6 +49,9 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.m.snapshot()["alarm"]["value"], 1)
         self.event("warning", "Mode: In Home", "05", 5)
         self.assertEqual(self.m.snapshot()["alarm"]["value"], 0)
+        self.event("warning", "INTRUDER: door opened without passcode", "06", 6)
+        self.event("warning", "Alarm timed out", "07", 7)
+        self.assertEqual(self.m.snapshot()["alarm"]["value"], 0)
 
     def test_camera_update_wakes_waiting_browser(self):
         import threading
@@ -65,6 +68,7 @@ class MonitorTests(unittest.TestCase):
         data = b"\xff\xd8\xff" + b"camera" + b"\xff\xd9"
         encoded = base64.b64encode(data).decode()
         self.event("photo", encoded, "02", 2)
+        self.event("photo", encoded, "02b", 2)
         self.event("photo", "not a JPEG", "03", 3)
         self.event("photo", "data:image/jpeg;base64," + encoded, "01", 1)
         self.assertEqual(self.m.photo("02"), data)

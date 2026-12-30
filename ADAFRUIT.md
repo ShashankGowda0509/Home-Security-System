@@ -74,6 +74,10 @@ HTTPS history refreshes on reconnect and periodically as a fallback.
   timeout message or `security-alarm` zero silences alerts through that
   event. Later alerts can ring again. Acknowledge still works locally.
   The laptop never guesses a timeout because detection can extend it.
+  Flash the updated MasterNode sketch for automatic timeout reporting
+  (`Alarm timed out`). The existing button message works without reflashing.
+  Confirmed person uploads now use the 15-second photo cooldown instead
+  of the 60-second warning interval. This can increase photo traffic.
   The email notifier continues to watch only `security-alert`.
 - Each new `security-alert` record with value `1` raises the banner, even when
   the last physical alarm state is silent. A new active `security-alarm` also
