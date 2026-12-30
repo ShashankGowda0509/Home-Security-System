@@ -55,7 +55,8 @@ Other local users on the same computer can access the loopback monitor.
 Install `paho-mqtt==2.1.0` and run `python dashboard.py`. Visit
 [the local monitor](http://127.0.0.1:8766/) and enable sound in that tab.
 The hub and laptop need internet access but can use different Wi-Fi networks.
-MQTT over TLS delivers events. The page checks its local service every second.
+MQTT over TLS delivers events. The browser keeps a local request open for
+up to eight seconds. New records wake it immediately, including JPEGs.
 HTTPS history refreshes on reconnect and periodically as a fallback.
 
 - The laptop subscribes to the partner camera's private `intruder-photo`
@@ -68,9 +69,12 @@ HTTPS history refreshes on reconnect and periodically as a fallback.
 - The laptop also listens to the partner board's `intruder-alert` feed.
   It displays text starting with WARNING, ALERT, INTRUDER or INTRUSION
   and accepts 1. Each new matching record can sound the laptop alert.
-  Sensor warnings are separate from confirmed intrusions and do not
-  supply door, buzzer or heartbeat data. The email notifier continues
-  to watch only `security-alert`.
+  MasterNode camera person and unauthorized door messages indicate that
+  the hub activated its buzzer. A hub button silence, mode change, restart,
+  timeout message or `security-alarm` zero silences alerts through that
+  event. Later alerts can ring again. Acknowledge still works locally.
+  The laptop never guesses a timeout because detection can extend it.
+  The email notifier continues to watch only `security-alert`.
 - Each new `security-alert` record with value `1` raises the banner, even when
   the last physical alarm state is silent. A new active `security-alarm` also
   raises it. Acknowledgment only silences the laptop. Repeated events can ring again.

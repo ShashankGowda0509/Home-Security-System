@@ -15,11 +15,17 @@ FEEDS = {"warning": "intruder-alert", "alert": "security-alert", "alarm": "secur
          "door": "security-door", "motion": "security-motion", "photo": "intruder-photo"}
 PORT = 8766
 WEB = ROOT / "web"
+HUB_RESETS = {
+    "Alarm silenced by hub button", "Alarm timed out",
+    "Mode: In Home", "Mode: Outside Home (armed in 60 s)",
+    "Hub started: In Home", "Hub started: Outside Home",
+}
 
 
 class Monitor:
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
+        self.revision = 0
         self.records = {}
         self.jpeg = None
         self.connected = threading.Event()
@@ -32,7 +38,9 @@ class Monitor:
             return
         value = str(row["value"]).strip()
         stamp = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")).timestamp()
-        if name == "photo":
+        if name == "warning" and value in HUB_RESETS:
+            name, value = "alarm", 0
+        elif name == "photo":
             if len(value) > 1024 * 1024:
                 return
             try:
@@ -59,13 +67,23 @@ class Monitor:
             value = int(value)
         else:
             return
+        changes = {name: value}
+        # These two messages follow setAlarm(true) in MasterNode.
+        if name == "warning" and value in (
+            "WARNING: person detected (camera)", "WARNING: person detected (camera + motion)",
+            "INTRUDER: door opened without passcode",
+        ):
+            changes["alarm"] = 1
         with self.lock:
-            previous = self.records.get(name)
-            if previous and (stamp, str(row["id"])) <= (previous["at"], previous["id"]):
-                return
-            if name == "photo":
-                self.jpeg = jpeg
-            self.records[name] = {"value": value, "at": stamp, "id": str(row["id"])}
+            for field, data in changes.items():
+                previous = self.records.get(field)
+                if previous and (stamp, str(row["id"])) <= (previous["at"], previous["id"]):
+                    continue
+                if field == "photo":
+                    self.jpeg = jpeg
+                self.records[field] = {"value": data, "at": stamp, "id": str(row["id"])}
+                self.revision += 1
+                self.lock.notify_all()
 
     def photo(self, record_id):
         with self.lock:
@@ -73,16 +91,18 @@ class Monitor:
                 return self.jpeg
             return None
 
-    def snapshot(self):
+    def snapshot(self, since=None):
         with self.lock:
+            if since == str(self.revision):
+                self.lock.wait(timeout=8)
             return dict(self.records, online=self.connected.is_set(),
-                        synced=self.synced, now=time.time())
+                        synced=self.synced, now=time.time(), revision=self.revision)
 
     def history(self, user, key):
         conn = http.client.HTTPSConnection("io.adafruit.com", timeout=8)
         try:
             for name, feed in FEEDS.items():
-                limit = 20 if name == "alert" else 1
+                limit = 20 if name in ("warning", "alert") else 1
                 conn.request("GET", f"/api/v2/{user}/feeds/{feed}/data?limit={limit}",
                              headers={"X-AIO-Key": key})
                 response = conn.getresponse()
@@ -91,7 +111,8 @@ class Monitor:
                     continue
                 if response.status != 200:
                     raise OSError("History unavailable")
-                for row in reversed(json.loads(response.read())):
+                # Newest first so a reset is known before replaying older warnings.
+                for row in json.loads(response.read()):
                     self.update(name, row)
             self.synced = time.time()
         finally:
@@ -156,7 +177,7 @@ class Panel(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if route == "/cloud":
                 mime = "application/json"
-                content = json.dumps(self.server.monitor.snapshot()).encode()
+                content = json.dumps(self.server.monitor.snapshot(self.headers.get("X-Since"))).encode()
             else:
                 mime = "image/jpeg"
                 content = self.server.monitor.photo(route[7:])

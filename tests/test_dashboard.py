@@ -37,6 +37,30 @@ class MonitorTests(unittest.TestCase):
         self.assertNotIn("alarm", state)
         self.assertNotIn("alert", state)
 
+    def test_hub_button_and_out_of_order_replay(self):
+        self.event("warning", "WARNING: person detected (camera)", "01")
+        self.assertEqual(self.m.snapshot()["alarm"]["value"], 1)
+        self.event("warning", "Alarm silenced by hub button", "03", 3)
+        self.event("warning", "INTRUDER: door opened without passcode", "02", 2)
+        state = self.m.snapshot()
+        self.assertEqual(state["alarm"]["value"], 0)
+        self.assertEqual(state["warning"]["id"], "02")
+        self.event("warning", "WARNING: person detected (camera + motion)", "04", 4)
+        self.assertEqual(self.m.snapshot()["alarm"]["value"], 1)
+        self.event("warning", "Mode: In Home", "05", 5)
+        self.assertEqual(self.m.snapshot()["alarm"]["value"], 0)
+
+    def test_camera_update_wakes_waiting_browser(self):
+        import threading
+        since = str(self.m.snapshot()["revision"])
+        data = base64.b64encode(b"\xff\xd8\xffcamera\xff\xd9").decode()
+        timer = threading.Timer(.05, self.event, args=("photo", data))
+        timer.start()
+        state = self.m.snapshot(since)
+        timer.join()
+        self.assertEqual(state["photo"]["id"], "01")
+        self.assertNotEqual(str(state["revision"]), since)
+
     def test_camera_data_is_separate_and_ordered(self):
         data = b"\xff\xd8\xff" + b"camera" + b"\xff\xd9"
         encoded = base64.b64encode(data).decode()
