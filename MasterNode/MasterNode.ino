@@ -326,7 +326,8 @@ void cloudTask(void *) {
       Result r = { askGroq(&img) == 1, s.away };
       if (r.person) {
         xQueueSend(resultQ, &r, 0);
-        if (s.away && SEND_PHOTO && millis() - lastPhoto > PERSON_ALERT_GAP && sendPhoto(&img))
+        // Use the photo cooldown, independent of the one-minute warning limit.
+        if (s.away && SEND_PHOTO && (lastPhoto == 0 || millis() - lastPhoto >= TRIGGER_PHOTO_GAP) && sendPhoto(&img))
           lastPhoto = millis();
       }
       releasePhoto(fb, jpg);
@@ -450,7 +451,10 @@ void loop() {
     }
   }
 
-  if (alarmOn && millis() - alarmStart > ALARM_MS) setAlarm(false);
+  if (alarmOn && millis() - alarmStart > ALARM_MS) {
+    setAlarm(false);
+    notify("Alarm timed out");
+  }
 
   // a node that has reported before but gone quiet
   for (int n = 1; n <= 2; n++) {

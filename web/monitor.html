@@ -1,0 +1,240 @@
+<main>
+<style>
+[hidden]{display:none!important}header{flex-wrap:wrap}.modes{display:flex;align-items:center;gap:4px;padding:4px;background:#dfe8eb;border-radius:12px;font-size:14px;font-weight:650}
+.modes a,.modes span{padding:7px 15px;color:#375864;text-decoration:none;border-radius:9px}.modes span{background:white;color:#02695e;box-shadow:0 1px 4px #1c364514}
+.controls .row{padding:15px 0;border-top:1px solid #e0e9ed}.controls b{text-align:right}.controls h2{margin-bottom:8px}
+#sound{background:#01786d;color:white;width:100%;margin-top:8px}#ack{background:#ae2639;color:white;margin:0 0 12px}
+#alert{margin:10px 0 14px}.meta{margin-top:14px;font-size:13px;color:#526871}.hero{min-height:400px}.offline:before{background:#c2681e}
+#door{color:inherit}.waiting .ok{display:none}.waiting:not(.danger) .orbit{color:#ffe0ac}
+body:not(.waiting) .pending,.danger .pending{display:none}
+footer li{gap:12px}footer time{white-space:nowrap}
+@media(max-width:740px){.hero{min-height:0}.modes{order:3;width:100%}.modes>*{flex:1;text-align:center}.controls .row{padding:10px 0}}
+#camera{width:100%;margin:0 0 18px}#frame{display:block;width:100%;max-height:315px;object-fit:contain;background:#081e28;border-radius:14px}
+#camera figcaption{margin-top:9px;font-size:13px;color:#e5f4f7}#cameraNote{display:block;color:#ffda92}
+#cameraButton{padding:6px 12px;font-size:13px;margin:0 0 12px;background:#ffffff1a;color:white}
+#thumbnails{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+#thumbnails button{padding:4px 4px 6px;background:#06192366;color:white;font-size:12px;border:2px solid transparent}
+#thumbnails button[aria-pressed=true]{border-color:var(--tone);color:var(--tone)}
+#thumbnails img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:7px;margin-bottom:5px}
+@media(max-width:740px){#frame{max-height:230px}}
+</style>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11H3zM9 21v-8h6v8"/></svg>HomeEntry</div>
+<nav class="modes"><span aria-current="page">Live</span><a href="/demo" target="_blank" rel="noopener">Demo ↗</a></nav>
+<div class="led offline" id="link">Connecting</div>
+</header>
+<div class="grid">
+<section class="hero">
+<figure id="camera" hidden>
+<img id="frame" alt="Latest ESP32 camera photo">
+<figcaption><span id="photoLabel">Latest photo</span> · <time id="photoTime"></time><span id="cameraNote"></span></figcaption>
+<div id="thumbnails" role="group" aria-label="Recent camera photos"></div>
+</figure>
+<button id="cameraButton" hidden>Hide photo</button>
+<div class="orbit" id="orbit"><svg viewBox="0 0 32 32"><path d="M16 2 28 7v8c0 7-5 12-12 15C9 27 4 22 4 15V7z"/><path class="ok" d="m10 16 4 4 8-9"/><path class="warn" d="M16 10v7m0 5v.1"/><path class="pending" d="M10 15h1m4.5 0h1m4.5 0h1"/></svg></div>
+<h1 id="title">Connecting</h1><p id="detail">Checking Adafruit IO…</p>
+<div class="row">Front door<strong id="door">Unknown</strong></div>
+</section>
+<section class="controls">
+<h2>Remote monitor</h2>
+<div id="alert" role="alert" hidden></div>
+<button id="ack" hidden>Acknowledge &amp; silence laptop</button>
+<div class="row">ESP32 warning<b id="warning">None reported</b></div>
+<div class="row">Physical alarm<b id="alarm">Unknown</b></div>
+<div class="row">Last hub update<b id="last">Waiting</b></div>
+<div class="row">Last intrusion<b id="event">Checking…</b></div>
+<button id="sound">Enable sound</button>
+<p class="meta" id="hint">Keep this page open. Sound plays on this device only. Reset the physical alarm at the hub.</p>
+</section>
+</div>
+<footer><h3>Recent activity</h3><ol id="log"></ol><small>Live monitoring is read-only. Demo events stay in the demo tab.</small></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=at=>new Date(at*1000).toLocaleString();
+let pendingWarning=false, pendingIntrusion=false, seenWarning, intrusionEvent, currentTone;
+let audio,ring,enabled=false,pending=false,seenAlert,seenAlarm,previous,loading=false;
+function activity(label){
+ const row=document.createElement('li'),time=document.createElement('time');
+ time.textContent=new Date().toLocaleTimeString();
+ row.append(label,time);$('log').prepend(row);
+ if($('log').children.length>6)$('log').lastChild.remove();
+}
+function beep(){
+ if(!enabled||!pending)return;
+ const tone=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+ currentTone=tone; tone.frequency.value=760;
+ gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.09,t+.025);
+ gain.gain.linearRampToValueAtTime(0,t+.43);
+ tone.connect(gain);gain.connect(audio.destination);tone.start(t);tone.stop(t+.45);
+}
+function sound(){
+ clearInterval(ring);
+ if(currentTone){currentTone.stop();currentTone=null}
+ if(enabled&&pending){beep();ring=setInterval(beep,1600)}
+ $('sound').textContent=enabled?'Disable sound':'Enable sound';
+}
+$('sound').onclick=async()=>{
+ try{
+  if(!enabled){audio??=new AudioContext();await audio.resume();if(audio.state!=='running')throw Error()}
+  enabled=!enabled;sound();
+ }catch{enabled=false;sound();$('hint').textContent='Audio unavailable. Check the browser sound settings.'}
+};
+$('ack').onclick=()=>{
+ pending=false;pendingWarning=false;pendingIntrusion=false;sound();activity('Acknowledged on this device');
+ if(seenWarning)try{localStorage.setItem('homeentry.warningAck',seenWarning)}catch{}
+ if(seenAlert)try{localStorage.setItem('homeentry.ack',seenAlert)}catch{}
+ if(seenAlarm)try{localStorage.setItem('homeentry.alarmAck',seenAlarm)}catch{}
+ paint(previous);
+};
+function acknowledged(key,id){
+ try{return localStorage.getItem(key)===id}catch{return false}
+}
+function paint(s){
+ const source=s?.online?'Adafruit connected':s?.synced&&s.now-s.synced<45?'HTTPS updates':'Disconnected';
+ const recent=!!s&&(s.online||!!s.synced&&s.now-s.synced<45);
+ const fresh=recent&&s.motion&&s.now-s.motion.at<120;
+ const active=(s||previous)?.alarm?.value===1;
+ const danger=pending||active;
+ document.body.classList.toggle('danger',danger);
+ document.body.classList.toggle('waiting',!fresh);
+ $('link').textContent=source;$('link').classList.toggle('offline',!s?.online);
+ $('title').textContent=pendingIntrusion?'Intrusion alert':pendingWarning?'Sensor warning':active?'Alarm reported':!recent?'Connection lost':!s.motion?(s.warning?'Listening for alerts':'Waiting for hub'):!fresh?'Hub update overdue':s.door?.value===1?'Door open':'Monitoring';
+ $('detail').textContent=!recent?'Reconnecting. Current status unknown.':pendingWarning?s.warning.value:!fresh?'No recent hub heartbeat. Door and alarm status may be unavailable.':active?'The hub reported an active alarm.':'Receiving hub activity through Adafruit IO';
+ const data=s||previous;
+ $('alarm').textContent=data?.alarm?(active||data.alarm.value===1?'Active':'Silent')+(fresh?'':' · last known'):'Unknown';
+ $('door').textContent=data?.door&&data.door.value!==-1?(data.door.value?'Open':'Closed')+(fresh?'':' · last known'):'Unknown';
+ $('warning').textContent=data?.warning?data.warning.value+' · '+fmt(data.warning.at):'None reported';
+ $('last').textContent=data?.motion?fmt(data.motion.at):'No heartbeat';
+ $('event').textContent=data?.alert?fmt(data.alert.at):s?.synced?'None reported':'Unknown';
+ $('ack').hidden=!pending;$('alert').hidden=!danger;
+ const text=pendingWarning&&!pendingIntrusion?'ESP32 '+data.warning.value:pending?'An intrusion was reported. Check the door and alarm status.':'Alarm still reported active. Reset it locally at the hub.';
+ if(danger&&$('alert').textContent!==text)$('alert').textContent=text;
+ document.title=(danger?'Alert · ':'')+'HomeEntry · Live';
+}
+let photos=[],selectedId,hidePhoto=false;
+const images=new Map();
+function showCamera(){
+ const index=photos.findIndex(p=>p.id===selectedId);
+ const photo=photos[index];
+ const visible=!!photo&&!hidePhoto;
+ $('camera').hidden=!visible;
+ $('orbit').hidden=visible;
+ $('cameraButton').hidden=!photo;
+ $('cameraButton').textContent=visible?'Hide photos':'Show photos';
+ if(!photo)return;
+ const url=images.get(photo.id)?.url;
+ $('frame').hidden=!url;
+ if(url){
+  $('frame').src=url;
+  $('frame').alt=index===0?'Latest ESP32 camera photo':'Earlier ESP32 camera photo';
+ }else $('frame').removeAttribute('src');
+ $('photoLabel').textContent=index===0?'Latest photo':'Earlier photo';
+ $('photoTime').textContent=fmt(photo.at);
+ const warning=previous?.warning;
+ const older=warning&&/camera/i.test(warning.value)&&photo.at<warning.at;
+ $('cameraNote').textContent=!url?'Loading photo…':older?'This photo predates the latest camera warning.':'';
+ const strip=$('thumbnails');
+ strip.replaceChildren();
+ photos.forEach((p,i)=>{
+  const button=document.createElement('button'),image=document.createElement('img');
+  const label=i===0?'Latest':new Date(p.at*1000).toLocaleTimeString();
+  button.setAttribute('aria-pressed',String(i===index));
+  button.setAttribute('aria-label',(i===0?'Latest photo, ':'Photo, ')+fmt(p.at));
+  const src=images.get(p.id)?.url;
+  if(src){image.src=src;image.alt='';button.append(image)}
+  button.append(label);
+  button.onclick=()=>{selectedId=p.id;showCamera();strip.children[i].focus()};
+  strip.append(button);
+ });
+}
+$('cameraButton').onclick=()=>{hidePhoto=!hidePhoto;showCamera()};
+async function loadPhoto(photo){
+ const entry={};
+ images.set(photo.id,entry);
+ let url;
+ try{
+  const res=await fetch('/photo/'+encodeURIComponent(photo.id),{
+   headers:{'X-HomeEntry':'monitor'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!res.ok)throw Error();
+  url=URL.createObjectURL(await res.blob());
+  const next=new Image();next.src=url;await next.decode();
+  if(images.get(photo.id)!==entry)return;
+  entry.url=url;url=null;
+  showCamera();
+  if(photos[0]?.id===photo.id)activity('Camera photo received · '+fmt(photo.at));
+ }catch{
+  if(images.get(photo.id)!==entry)return;
+  entry.retry=setTimeout(()=>loadPhoto(photo),3000);
+  if(selectedId===photo.id)$('cameraNote').textContent='Photo unavailable. Retrying…';
+ }finally{
+  if(url)URL.revokeObjectURL(url);
+ }
+}
+let galleryWarning;
+function updateCamera(s){
+ const next=s.photos??(s.photo?[s.photo]:[]);
+ if(next.length===photos.length&&next.every((p,i)=>p.id===photos[i].id)&&galleryWarning===s.warning?.id)return;
+ galleryWarning=s.warning?.id;
+ if(next[0]?.id!==photos[0]?.id||!next.some(p=>p.id===selectedId))selectedId=next[0]?.id;
+ photos=next;
+ for(const [id,entry] of images){
+  if(photos.some(p=>p.id===id))continue;
+  clearTimeout(entry.retry);
+  if(entry.url)URL.revokeObjectURL(entry.url);
+  images.delete(id);
+ }
+ for(const p of photos)if(!images.has(p.id))loadPhoto(p);
+ showCamera();
+}
+function resetCovers(alarm,event){
+ return alarm?.value===0&&event&&(alarm.at>event.at||alarm.at===event.at&&alarm.id>=event.id);
+}
+function apply(s){
+ const first=!previous;
+ if(first||s.online!==previous.online)activity(s.online?'Connected to Adafruit IO':'Waiting for MQTT connection');
+ if(s.door&&s.door.value!==previous?.door?.value)activity(['Door link lost','Door closed','Door opened'][s.door.value+1]);
+ if(s.test&&s.test.id!==previous?.test?.id&&s.now-s.test.at<120)activity('Cloud test received - simulated activity');
+ if(s.motion&&s.motion.id!==previous?.motion?.id)activity(s.motion.value);
+ if(resetCovers(s.alarm,intrusionEvent))pendingIntrusion=false;
+ if(resetCovers(s.alarm,s.warning))pendingWarning=false;
+ if(s.alert&&seenAlert!==s.alert.id){
+  seenAlert=s.alert.id;
+  if(!resetCovers(s.alarm,s.alert)&&!acknowledged('homeentry.ack',seenAlert)&&(s.now-s.alert.at<120||previous?.synced&&s.alert.at>=previous.synced-1)){
+   pendingIntrusion=true;intrusionEvent=s.alert;activity('New intrusion alert');
+  }
+ }
+ if(s.alarm&&seenAlarm!==s.alarm.id){
+  seenAlarm=s.alarm.id;
+  if(s.alarm.value===1&&s.alarm.id!==s.warning?.id&&previous?.alarm?.value!==1&&!acknowledged('homeentry.alarmAck',seenAlarm)){
+   pendingIntrusion=true;intrusionEvent=s.alarm;activity('Physical alarm reported active');
+  }else if(s.alarm.value===0&&previous?.alarm?.value===1)activity('Physical alarm reset');
+ }
+ if(s.warning&&seenWarning!==s.warning.id){
+  seenWarning=s.warning.id;
+  activity(s.warning.value+' · '+fmt(s.warning.at));
+  if(!resetCovers(s.alarm,s.warning)&&!acknowledged('homeentry.warningAck',seenWarning)&&(s.now-s.warning.at<120||previous?.synced&&s.warning.at>=previous.synced-1)){
+   pendingWarning=true;
+  }
+ }
+ const next=pendingWarning||pendingIntrusion;
+ if(next!==pending){pending=next;sound()}
+ previous=s;paint(s);updateCamera(s);
+}
+async function poll(){
+ if(loading)return;
+ loading=true;
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
+ let delay=1000;
+ try{
+  const headers={'X-HomeEntry':'monitor'};
+  if(previous?.revision!==undefined)headers['X-Since']=String(previous.revision);
+  const r=await fetch('/cloud',{headers,cache:'no-store',signal:ctl.signal});
+  if(!r.ok)throw Error();
+  apply(await r.json());
+  if(previous.revision!==undefined)delay=0;
+ }catch{paint(null)}
+ finally{clearTimeout(timer);loading=false;setTimeout(poll,delay)}
+}
+poll();
+</script></body></html>

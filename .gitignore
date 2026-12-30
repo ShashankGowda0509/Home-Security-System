@@ -1,1 +1,11 @@
+.pio/
+.vscode/
+include/secrets.h
+*.exe
+include/vision_secrets.h
+__pycache__/
+include/adafruit_secrets.h
+adafruit.local.json
+.homeentry-*.cursor
+.homeentry-*.tmp
 **/secrets.h
